@@ -1,0 +1,79 @@
+:root {
+  --navy-primary: #172B4D;
+  --navy-secondary: #243B5A;
+  --navy-deep: #1E334E;
+  --sidebar-bg: #243B5A;
+  --sidebar-hover: #345477;
+  --sidebar-text: #E2E8F0;
+
+  --orange-primary: #F97316;
+  --orange-hover: #EA580C;
+  --orange-light: #FFF1E8;
+
+  --bg-main: #F1F5F9;
+  --bg-card: #FFFFFF;
+  --bg-input: #F8FAFC;
+  --bg-cream: #FFF7ED;
+  --bg-ice: #F0F9FF;
+  --border: #E2E8F0;
+
+  --text-primary: #172B4D;
+  --text-secondary: #64748B;
+  --text-muted: #94A3B8;
+  --white: #FFFFFF;
+
+  --status-delivered-bg: #DCFCE7;
+  --status-delivered-text: #15803D;
+  --status-pending-bg: #FEF3C7;
+  --status-pending-text: #B45309;
+  --status-transit-bg: #DBEAFE;
+  --status-transit-text: #1D4ED8;
+  --status-cancelled-bg: #FEE2E2;
+  --status-cancelled-text: #B91C1C;
+  --status-booked-bg: #EDE9FE;
+  --status-booked-text: #6D28D9;
+
+  --shadow-card: 0 1px 2px rgba(23, 43, 77, 0.05), 0 3px 10px rgba(23, 43, 77, 0.04);
+  --shadow-card-hover: 0 8px 20px rgba(23, 43, 77, 0.09);
+  --shadow-float: 0 3px 12px rgba(23, 43, 77, 0.07);
+  --shadow-modal: 0 20px 40px rgba(16, 33, 58, 0.2);
+
+  --sidebar-width: 235px;
+  --sidebar-collapsed: 60px;
+  --radius-card: 10px;
+  --radius-input: 8px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 13.5px;
+  line-height: 1.45;
+  background: var(--bg-main);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

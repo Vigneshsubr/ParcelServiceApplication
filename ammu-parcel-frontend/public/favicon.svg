@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="ammuFavBg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F97316" />
+      <stop offset="100%" stop-color="#EA580C" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#ammuFavBg)" />
+  <rect x="2" y="2" width="60" height="60" rx="16" stroke="#172B4D" stroke-opacity="0.18" stroke-width="2" />
+  <!-- Cargo Box -->
+  <rect x="10" y="18" width="26" height="22" rx="4" fill="#FFFFFF" />
+  <rect x="15" y="23" width="16" height="4" rx="2" fill="#FED7AA" />
+  <!-- Truck Cab -->
+  <path d="M36 24H46.5C48.2 24 49.8 24.9 50.8 26.3L54 31.2V40H36V24Z" fill="#172B4D" />
+  <path d="M39.5 27H46.2L49.5 32H39.5V27Z" fill="#DBEAFE" />
+  <!-- Road / Chassis Accent -->
+  <rect x="10" y="40" width="44" height="3" rx="1.5" fill="#172B4D" />
+  <!-- Wheels -->
+  <circle cx="19" cy="45" r="5" fill="#172B4D" stroke="#FFFFFF" stroke-width="2.2" />
+  <circle cx="45" cy="45" r="5" fill="#172B4D" stroke="#FFFFFF" stroke-width="2.2" />
+</svg>
