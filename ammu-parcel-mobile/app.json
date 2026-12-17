@@ -6,6 +6,11 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-courier-hero.jpg",
+      "resizeMode": "contain",
+      "backgroundColor": "#132345"
+    },
     "ios": {
       "supportsTablet": true
     },

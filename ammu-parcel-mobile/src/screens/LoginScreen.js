@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -23,14 +24,21 @@ import {
 } from '../api/parcelApi';
 import { COLORS, RADII } from '../theme/theme';
 
+const HERO_THUMB = require('../../assets/splash-courier-hero.jpg');
+
 const ROLES = [
   { id: 'ADMIN', label: 'Admin' },
   { id: 'STAFF', label: 'Staff' },
   { id: 'CUSTOMER', label: 'Customer' },
 ];
 
-export default function LoginScreen({ initialMessage = '', onLoginSuccess }) {
-  const [mode, setMode] = useState('login'); // 'login' | 'signup' | 'forgot'
+export default function LoginScreen({
+  initialMessage = '',
+  initialMode = 'login',
+  onBack,
+  onLoginSuccess,
+}) {
+  const [mode, setMode] = useState(initialMode || 'login'); // 'login' | 'signup' | 'forgot'
   const [selectedRole, setSelectedRole] = useState('CUSTOMER');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -149,20 +157,32 @@ export default function LoginScreen({ initialMessage = '', onLoginSuccess }) {
           <View style={styles.header}>
             <View style={styles.brandRow}>
               <View style={styles.brandLeft}>
-                <View style={styles.brandIconBox}>
-                  <MaterialCommunityIcons name="truck-delivery" size={20} color={COLORS.onPrimary} />
-                </View>
+                {onBack ? (
+                  <TouchableOpacity style={styles.serverBtn} onPress={onBack}>
+                    <MaterialCommunityIcons name="arrow-left" size={18} color={COLORS.onSecondary} />
+                  </TouchableOpacity>
+                ) : (
+                  <View style={styles.brandIconBox}>
+                    <MaterialCommunityIcons name="truck-delivery" size={20} color={COLORS.onPrimary} />
+                  </View>
+                )}
                 <Text style={styles.brandName}>Ammu Parcel Service</Text>
               </View>
-              <TouchableOpacity
-                style={styles.serverBtn}
-                onPress={() => {
-                  setServerInput(getApiBase());
-                  setServerModal(true);
-                }}
-              >
-                <MaterialCommunityIcons name="server-network" size={18} color={COLORS.secondaryContainer} />
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <TouchableOpacity
+                  style={styles.serverBtn}
+                  onPress={() => {
+                    setServerInput(getApiBase());
+                    setServerModal(true);
+                  }}
+                >
+                  <MaterialCommunityIcons name="server-network" size={18} color={COLORS.secondaryContainer} />
+                </TouchableOpacity>
+                <Image
+                  source={HERO_THUMB}
+                  style={{ width: 42, height: 42, borderRadius: RADII.md, borderWidth: 1, borderColor: 'rgba(249,115,22,0.4)' }}
+                />
+              </View>
             </View>
 
             <Text style={styles.heroTitle}>

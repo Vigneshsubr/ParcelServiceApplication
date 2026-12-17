@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   getCurrentUser,
   initApiSession,
@@ -18,6 +16,7 @@ import CustomersShopsScreen from './src/screens/CustomersShopsScreen';
 import DailyReportScreen from './src/screens/DailyReportScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import DeliveriesScreen from './src/screens/DeliveriesScreen';
+import LandingScreen from './src/screens/LandingScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import MyParcelsScreen from './src/screens/MyParcelsScreen';
 import PaymentsReportsScreen from './src/screens/PaymentsReportsScreen';
@@ -25,11 +24,11 @@ import ProfileScreen from './src/screens/ProfileScreen';
 import ReceiptScreen from './src/screens/ReceiptScreen';
 import RoutesScreen from './src/screens/RoutesScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
+import SplashScreen from './src/screens/SplashScreen';
 import StaffDashboardScreen from './src/screens/StaffDashboardScreen';
 import StaffManagementScreen from './src/screens/StaffManagementScreen';
 import TodaysBookingsScreen from './src/screens/TodaysBookingsScreen';
 import TrackParcelScreen from './src/screens/TrackParcelScreen';
-import { COLORS, RADII } from './src/theme/theme';
 
 function defaultTabForRole(role) {
   const r = String(role || '').toUpperCase();
@@ -42,6 +41,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [auth, setAuth] = useState(null);
   const [authMessage, setAuthMessage] = useState('');
+  const [unauthView, setUnauthView] = useState('landing'); // 'landing' | 'login' | 'signup'
   const [activeTab, setActiveTab] = useState('dashboard');
   const [receiptParcelNo, setReceiptParcelNo] = useState('');
   const [trackCode, setTrackCode] = useState('');
@@ -53,8 +53,10 @@ export default function App() {
     });
 
     let active = true;
-    initApiSession()
-      .then(({ auth: stored }) => {
+    const minSplashDelay = new Promise((resolve) => setTimeout(resolve, 1800));
+
+    Promise.all([initApiSession(), minSplashDelay])
+      .then(([{ auth: stored }]) => {
         if (!active) return;
         setAuth(stored);
         if (stored?.role) {
@@ -106,48 +108,37 @@ export default function App() {
     return (
       <SafeAreaProvider>
         <StatusBar style="light" />
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: COLORS.secondary,
-            justifyContent: 'center',
-            alignItems: 'center',
-            gap: 14,
-          }}
-        >
-          <View
-            style={{
-              width: 68,
-              height: 68,
-              borderRadius: RADII.lg,
-              backgroundColor: COLORS.primary,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <MaterialCommunityIcons name="truck-delivery" size={34} color={COLORS.onPrimary} />
-          </View>
-          <Text style={{ fontSize: 22, fontWeight: '700', color: COLORS.onSecondary }}>
-            Ammu Parcel Service
-          </Text>
-          <Text style={{ fontSize: 13, color: COLORS.secondaryContainer }}>
-            Fast & Reliable Courier Dispatch
-          </Text>
-          <ActivityIndicator size="small" color={COLORS.primary} style={{ marginTop: 12 }} />
-        </View>
+        <SplashScreen />
       </SafeAreaProvider>
     );
   }
 
   if (!auth?.token) {
+    if (unauthView === 'landing' && !authMessage) {
+      return (
+        <SafeAreaProvider>
+          <StatusBar style="light" />
+          <LandingScreen
+            onGetStarted={() => setUnauthView('login')}
+            onCreateAccount={() => setUnauthView('signup')}
+          />
+        </SafeAreaProvider>
+      );
+    }
     return (
       <SafeAreaProvider>
         <StatusBar style="light" />
         <LoginScreen
           initialMessage={authMessage}
+          initialMode={unauthView === 'signup' ? 'signup' : 'login'}
+          onBack={() => {
+            setAuthMessage('');
+            setUnauthView('landing');
+          }}
           onLoginSuccess={(loggedUser) => {
             setAuth(loggedUser);
             setAuthMessage('');
+            setUnauthView('landing');
             setActiveTab(defaultTabForRole(loggedUser?.role));
           }}
         />
