@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "AMMU PARCEL SERVICE",
+    "slug": "ammu-parcel-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.ammu.parcelmobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#172B4D",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow AMMU PARCEL SERVICE to attach box photos from your gallery.",
+          "cameraPermission": "Allow AMMU PARCEL SERVICE to take parcel box photos with your camera."
+        }
+      ],
+      "expo-sharing"
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}
