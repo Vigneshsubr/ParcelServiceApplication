@@ -1,5 +1,6 @@
 package com.ammu.parcelservice.dto;
 
+import com.ammu.parcelservice.entity.CollectionStatus;
 import com.ammu.parcelservice.entity.Parcel;
 import com.ammu.parcelservice.entity.ParcelStatus;
 import com.ammu.parcelservice.entity.PaymentMode;
@@ -10,7 +11,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * API response DTO representing a parcel record with backward-compatible core fields plus workflow metadata.
+ * API response DTO representing a parcel record with backward-compatible core fields plus collection & delivery tracking metadata.
  */
 public record ParcelResponse(
         String parcelNo,
@@ -38,7 +39,11 @@ public record ParcelResponse(
         String cancelledReason,
         LocalDateTime cancelledAt,
         String cancelledBy,
-        String receiptNumber
+        String receiptNumber,
+        CollectionStatus collectionStatus,
+        LocalDate scheduledDeliveryDate,
+        LocalDateTime deliveryTimestamp,
+        String failureReason
 ) {
     public static ParcelResponse from(Parcel parcel) {
         return from(parcel, null);
@@ -52,6 +57,16 @@ public record ParcelResponse(
         BigDecimal balance = total.subtract(paid);
         if (balance.compareTo(BigDecimal.ZERO) < 0 || parcel.getPaymentType() == PaymentType.REFUNDED) {
             balance = BigDecimal.ZERO;
+        }
+        CollectionStatus colStatus = parcel.getCollectionStatus();
+        if (colStatus == null) {
+            if (paid.compareTo(total) >= 0 && total.compareTo(BigDecimal.ZERO) > 0) {
+                colStatus = CollectionStatus.FULLY_COLLECTED;
+            } else if (paid.compareTo(BigDecimal.ZERO) > 0) {
+                colStatus = CollectionStatus.PARTIALLY_COLLECTED;
+            } else {
+                colStatus = CollectionStatus.NOT_COLLECTED;
+            }
         }
         return new ParcelResponse(
                 parcel.getParcelNo(),
@@ -79,7 +94,11 @@ public record ParcelResponse(
                 parcel.getCancelledReason(),
                 parcel.getCancelledAt(),
                 parcel.getCancelledBy(),
-                receiptNumber
+                receiptNumber,
+                colStatus,
+                parcel.getScheduledDeliveryDate(),
+                parcel.getDeliveryTimestamp(),
+                parcel.getFailureReason()
         );
     }
 }

@@ -19,6 +19,7 @@ import DeliveriesPage from './pages/DeliveriesPage';
 import ShopsPage from './pages/ShopsPage';
 import RoutesPage from './pages/RoutesPage';
 import DailyReportPage from './pages/DailyReportPage';
+import DeliveryConfirmationPage from './pages/DeliveryConfirmationPage';
 import CustomerDashboardPage from './pages/CustomerDashboardPage';
 import TrackParcelPage from './pages/TrackParcelPage';
 import MyParcelsPage from './pages/MyParcelsPage';
@@ -32,7 +33,10 @@ import SettingsPage from './pages/SettingsPage';
 const SIDEBAR_STORAGE_KEY = 'ammu_sidebar_collapsed';
 
 function defaultTabForRole(role) {
-  return String(role || '').toUpperCase() === 'CUSTOMER' ? 'customer-dashboard' : 'dashboard';
+  const upper = String(role || '').toUpperCase();
+  if (upper === 'CUSTOMER') return 'customer-dashboard';
+  if (upper === 'STAFF') return 'delivery-confirm';
+  return 'dashboard';
 }
 
 export default function App() {
@@ -164,6 +168,9 @@ export default function App() {
               onOpenReceipt={openReceipt}
               onTrackCode={openTrack}
             />
+          )}
+          {activeTab === 'delivery-confirm' && !isCustomer && (
+            <DeliveryConfirmationPage onOpenReceipt={openReceipt} />
           )}
           {activeTab === 'dashboard' && !isCustomer && (
             <DashboardPage

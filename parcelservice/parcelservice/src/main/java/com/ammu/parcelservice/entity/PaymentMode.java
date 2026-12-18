@@ -6,6 +6,7 @@ package com.ammu.parcelservice.entity;
 public enum PaymentMode {
     CASH,
     UPI,
+    CARD,
     BANK_TRANSFER,
     OTHER
 }

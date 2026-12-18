@@ -115,12 +115,20 @@ async function request(path, options = {}) {
   }
 
   let response;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 8000) : null;
   try {
-    response = await fetch(`${cachedApiBase}${path}`, { ...options, headers });
+    response = await fetch(`${cachedApiBase}${path}`, {
+      ...options,
+      headers,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
   } catch {
     throw new Error(
-      `Cannot reach server at ${cachedApiBase}. Check that Spring Boot is running on port 8080.`
+      `Cannot reach server at ${cachedApiBase}. Check that Spring Boot is running on port 8080 and phone/PC share Wi-Fi.`
     );
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
 
   const contentType = response.headers.get('content-type') || '';
@@ -518,4 +526,34 @@ export function markAllNotificationsRead() {
 
 export function listAuditLogs() {
   return request('/api/audit-logs');
+}
+
+export function getDailyDeliveries(date = '') {
+  const q = date ? `?date=${encodeURIComponent(date)}` : '';
+  return request(`/api/deliveries/daily${q}`);
+}
+
+export function confirmParcelDelivery(parcelNo, payload) {
+  return request(`/api/deliveries/${encodeURIComponent(parcelNo)}/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getParcelAttempts(parcelNo) {
+  return request(`/api/deliveries/${encodeURIComponent(parcelNo)}/attempts`);
+}
+
+export function getCollectionReport(date = '') {
+  const q = date ? `?date=${encodeURIComponent(date)}` : '';
+  return request(`/api/deliveries/collection-report${q}`);
+}
+
+export function recordDriverHandover(payload) {
+  return request('/api/deliveries/handovers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
 }

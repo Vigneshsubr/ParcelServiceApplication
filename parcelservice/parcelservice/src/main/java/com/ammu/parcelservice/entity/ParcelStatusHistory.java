@@ -29,7 +29,7 @@ public class ParcelStatusHistory {
     private String parcelNo;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "status", length = 30, nullable = false)
+    @Column(name = "status", length = 30, nullable = false, columnDefinition = "VARCHAR(30) NOT NULL")
     private ParcelStatus status;
 
     @Column(name = "remarks", length = 255)

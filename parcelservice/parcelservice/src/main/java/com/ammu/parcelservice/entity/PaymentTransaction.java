@@ -33,7 +33,7 @@ public class PaymentTransaction {
     private BigDecimal amount;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "payment_mode", length = 30, nullable = false)
+    @Column(name = "payment_mode", length = 30, nullable = false, columnDefinition = "VARCHAR(30) NOT NULL")
     private PaymentMode paymentMode;
 
     @Column(name = "payment_status", length = 30, nullable = false)

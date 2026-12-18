@@ -20,6 +20,7 @@ export const NAV_GROUPS = [
   {
     group: 'Operations',
     items: [
+      { id: 'delivery-confirm', label: "Today's Delivery", icon: Truck },
       { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
       { id: 'add', label: 'Add Parcel', icon: PackagePlus },
       { id: 'bookings', label: "Today's Bookings", icon: CalendarDays },

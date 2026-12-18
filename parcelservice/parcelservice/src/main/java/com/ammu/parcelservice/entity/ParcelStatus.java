@@ -9,6 +9,7 @@ public enum ParcelStatus {
     IN_TRANSIT,
     OUT,
     DELIVERED,
+    FAILED,
     RETURNED,
     CANCELLED
 }

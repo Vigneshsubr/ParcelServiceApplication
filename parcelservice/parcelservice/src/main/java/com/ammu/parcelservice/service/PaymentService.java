@@ -4,6 +4,7 @@ import com.ammu.parcelservice.config.AuthContextHolder;
 import com.ammu.parcelservice.dto.AuthDto.AuthUserResponse;
 import com.ammu.parcelservice.dto.ParcelWorkflowDto.CollectPaymentRequest;
 import com.ammu.parcelservice.dto.ParcelWorkflowDto.PaymentTransactionResponse;
+import com.ammu.parcelservice.entity.CollectionStatus;
 import com.ammu.parcelservice.entity.Parcel;
 import com.ammu.parcelservice.entity.ParcelStatus;
 import com.ammu.parcelservice.entity.PaymentMode;
@@ -128,10 +129,12 @@ public class PaymentService {
         parcel.setPaidAmount(updatedPaid);
         parcel.setPaymentMode(req.paymentMode());
         if (updatedPaid.compareTo(total) >= 0) {
+            parcel.setCollectionStatus(CollectionStatus.FULLY_COLLECTED);
             if (parcel.getPaymentType() != PaymentType.TOPAY) {
                 parcel.setPaymentType(PaymentType.PAID);
             }
         } else {
+            parcel.setCollectionStatus(CollectionStatus.PARTIALLY_COLLECTED);
             parcel.setPaymentType(PaymentType.PARTIALLY_PAID);
         }
         parcel.setUpdatedAt(now);

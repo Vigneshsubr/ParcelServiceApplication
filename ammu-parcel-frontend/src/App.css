@@ -4067,3 +4067,23 @@
   max-height: 360px;
   overflow-y: auto;
 }
+
+.badge-FAILED {
+  background: var(--status-cancelled-bg);
+  color: var(--status-cancelled-text);
+}
+
+.badge-FULLY_COLLECTED {
+  background: var(--status-delivered-bg);
+  color: var(--status-delivered-text);
+}
+
+.badge-PARTIALLY_COLLECTED {
+  background: var(--status-pending-bg);
+  color: var(--status-pending-text);
+}
+
+.badge-NOT_COLLECTED {
+  background: var(--status-cancelled-bg);
+  color: var(--status-cancelled-text);
+}

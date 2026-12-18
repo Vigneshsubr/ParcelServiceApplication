@@ -26,6 +26,7 @@ import RoutesScreen from './src/screens/RoutesScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import SplashScreen from './src/screens/SplashScreen';
 import StaffDashboardScreen from './src/screens/StaffDashboardScreen';
+import StaffDeliveryConfirmScreen from './src/screens/StaffDeliveryConfirmScreen';
 import StaffManagementScreen from './src/screens/StaffManagementScreen';
 import TodaysBookingsScreen from './src/screens/TodaysBookingsScreen';
 import TrackParcelScreen from './src/screens/TrackParcelScreen';
@@ -33,7 +34,7 @@ import TrackParcelScreen from './src/screens/TrackParcelScreen';
 function defaultTabForRole(role) {
   const r = String(role || '').toUpperCase();
   if (r === 'CUSTOMER') return 'customer-dashboard';
-  if (r === 'STAFF') return 'staff-dashboard';
+  if (r === 'STAFF') return 'delivery-confirm';
   return 'dashboard';
 }
 
@@ -162,6 +163,14 @@ export default function App() {
                 onNavigate={setActiveTab}
                 onTrackCode={openTrack}
                 onOpenReceipt={openReceipt}
+                openNotifications={openNotifications}
+                unreadCount={unreadCount}
+              />
+            )}
+            {activeTab === 'delivery-confirm' && !isCustomer && (
+              <StaffDeliveryConfirmScreen
+                onOpenReceipt={openReceipt}
+                openDrawer={openDrawer}
                 openNotifications={openNotifications}
                 unreadCount={unreadCount}
               />

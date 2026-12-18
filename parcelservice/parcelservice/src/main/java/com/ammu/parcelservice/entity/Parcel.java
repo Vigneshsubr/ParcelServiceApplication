@@ -100,6 +100,19 @@ public class Parcel {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @Column(name = "scheduled_delivery_date")
+    private LocalDate scheduledDeliveryDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "collection_status", columnDefinition = "VARCHAR(30)")
+    private CollectionStatus collectionStatus;
+
+    @Column(name = "delivery_timestamp")
+    private LocalDateTime deliveryTimestamp;
+
+    @Column(name = "failure_reason", length = 160)
+    private String failureReason;
+
     public String getParcelNo() {
         return parcelNo;
     }
@@ -306,5 +319,37 @@ public class Parcel {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    public LocalDate getScheduledDeliveryDate() {
+        return scheduledDeliveryDate;
+    }
+
+    public void setScheduledDeliveryDate(LocalDate scheduledDeliveryDate) {
+        this.scheduledDeliveryDate = scheduledDeliveryDate;
+    }
+
+    public CollectionStatus getCollectionStatus() {
+        return collectionStatus;
+    }
+
+    public void setCollectionStatus(CollectionStatus collectionStatus) {
+        this.collectionStatus = collectionStatus;
+    }
+
+    public LocalDateTime getDeliveryTimestamp() {
+        return deliveryTimestamp;
+    }
+
+    public void setDeliveryTimestamp(LocalDateTime deliveryTimestamp) {
+        this.deliveryTimestamp = deliveryTimestamp;
+    }
+
+    public String getFailureReason() {
+        return failureReason;
+    }
+
+    public void setFailureReason(String failureReason) {
+        this.failureReason = failureReason;
     }
 }

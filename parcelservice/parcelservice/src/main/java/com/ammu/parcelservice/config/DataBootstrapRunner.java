@@ -1,6 +1,7 @@
 package com.ammu.parcelservice.config;
 
 import com.ammu.parcelservice.entity.AreaRate;
+import com.ammu.parcelservice.entity.CollectionStatus;
 import com.ammu.parcelservice.entity.CompanySettings;
 import com.ammu.parcelservice.entity.Customer;
 import com.ammu.parcelservice.entity.DeliveryArea;
@@ -135,6 +136,24 @@ public class DataBootstrapRunner implements ApplicationRunner {
                     p.setPaidAmount(p.getAmount());
                 } else {
                     p.setPaidAmount(BigDecimal.ZERO);
+                }
+                dirty = true;
+            }
+
+            if (p.getScheduledDeliveryDate() == null) {
+                p.setScheduledDeliveryDate(p.getDeliveredDate() != null ? p.getDeliveredDate() : (p.getBookedDate() != null ? p.getBookedDate().toLocalDate() : now.toLocalDate()));
+                dirty = true;
+            }
+
+            if (p.getCollectionStatus() == null) {
+                BigDecimal total = p.getAmount() != null ? p.getAmount() : BigDecimal.ZERO;
+                BigDecimal paid = p.getPaidAmount() != null ? p.getPaidAmount() : BigDecimal.ZERO;
+                if (paid.compareTo(total) >= 0 && total.compareTo(BigDecimal.ZERO) > 0) {
+                    p.setCollectionStatus(CollectionStatus.FULLY_COLLECTED);
+                } else if (paid.compareTo(BigDecimal.ZERO) > 0) {
+                    p.setCollectionStatus(CollectionStatus.PARTIALLY_COLLECTED);
+                } else {
+                    p.setCollectionStatus(CollectionStatus.NOT_COLLECTED);
                 }
                 dirty = true;
             }

@@ -14,6 +14,7 @@ import com.ammu.parcelservice.dto.ParcelWorkflowDto.UpdateParcelRequest;
 import com.ammu.parcelservice.dto.UpdatePhoneRequest;
 import com.ammu.parcelservice.dto.UpdateStatusRequest;
 import com.ammu.parcelservice.entity.AreaRate;
+import com.ammu.parcelservice.entity.CollectionStatus;
 import com.ammu.parcelservice.entity.CompanySettings;
 import com.ammu.parcelservice.entity.Customer;
 import com.ammu.parcelservice.entity.DeliveryArea;
@@ -310,11 +311,13 @@ public class ParcelService {
         parcel.setUnitPricePerBox(unitPricePerBox);
         parcel.setAmount(amount);
         parcel.setPaidAmount(paymentType == PaymentType.PAID ? amount : BigDecimal.ZERO);
+        parcel.setCollectionStatus(paymentType == PaymentType.PAID ? CollectionStatus.FULLY_COLLECTED : CollectionStatus.NOT_COLLECTED);
         parcel.setPaymentType(paymentType);
         parcel.setPaymentMode(paymentMode);
         parcel.setStatus(ParcelStatus.BOOKED);
         parcel.setDeliveryBoy(null);
         parcel.setBookedDate(now);
+        parcel.setScheduledDeliveryDate(now.toLocalDate());
         parcel.setDeliveredDate(null);
         parcel.setUpdatedAt(now);
 
@@ -551,14 +554,17 @@ public class ParcelService {
                 paymentRepository.save(tx);
 
                 parcel.setPaymentMode(mode);
-                parcel.setPaidAmount(paid.add(collected));
-                if (paid.add(collected).compareTo(total) < 0) {
+                BigDecimal updatedPaid = paid.add(collected);
+                parcel.setPaidAmount(updatedPaid);
+                parcel.setCollectionStatus(updatedPaid.compareTo(total) >= 0 ? CollectionStatus.FULLY_COLLECTED : CollectionStatus.PARTIALLY_COLLECTED);
+                if (updatedPaid.compareTo(total) < 0) {
                     parcel.setPaymentType(PaymentType.PARTIALLY_PAID);
                 }
             } else if (parcel.getPaymentType() == PaymentType.ACCOUNT && req.paymentMode() != null) {
                 throw new BadRequestException("ACCOUNT parcel stays in shop pending and cannot accept paymentMode on delivery.");
             }
             parcel.setDeliveredDate(LocalDate.now());
+            parcel.setDeliveryTimestamp(now);
         }
 
         if (next == ParcelStatus.CANCELLED) {
@@ -585,10 +591,11 @@ public class ParcelService {
 
     private static void validateTransition(ParcelStatus current, ParcelStatus next, String parcelNo) {
         boolean valid = switch (current) {
-            case BOOKED -> next == ParcelStatus.PICKED_UP || next == ParcelStatus.IN_TRANSIT || next == ParcelStatus.OUT || next == ParcelStatus.CANCELLED;
-            case PICKED_UP -> next == ParcelStatus.IN_TRANSIT || next == ParcelStatus.OUT || next == ParcelStatus.CANCELLED;
-            case IN_TRANSIT -> next == ParcelStatus.OUT || next == ParcelStatus.RETURNED || next == ParcelStatus.CANCELLED;
-            case OUT -> next == ParcelStatus.DELIVERED || next == ParcelStatus.RETURNED || next == ParcelStatus.CANCELLED;
+            case BOOKED -> next == ParcelStatus.PICKED_UP || next == ParcelStatus.IN_TRANSIT || next == ParcelStatus.OUT || next == ParcelStatus.DELIVERED || next == ParcelStatus.FAILED || next == ParcelStatus.CANCELLED;
+            case PICKED_UP -> next == ParcelStatus.IN_TRANSIT || next == ParcelStatus.OUT || next == ParcelStatus.DELIVERED || next == ParcelStatus.FAILED || next == ParcelStatus.CANCELLED;
+            case IN_TRANSIT -> next == ParcelStatus.OUT || next == ParcelStatus.DELIVERED || next == ParcelStatus.FAILED || next == ParcelStatus.RETURNED || next == ParcelStatus.CANCELLED;
+            case OUT -> next == ParcelStatus.DELIVERED || next == ParcelStatus.FAILED || next == ParcelStatus.RETURNED || next == ParcelStatus.CANCELLED;
+            case FAILED -> next == ParcelStatus.OUT || next == ParcelStatus.DELIVERED || next == ParcelStatus.RETURNED || next == ParcelStatus.CANCELLED;
             default -> false;
         };
         if (!valid) {
@@ -603,6 +610,7 @@ public class ParcelService {
             case IN_TRANSIT -> "Parcel in transit to destination hub";
             case OUT -> deliveryBoy != null ? "Out for delivery with " + deliveryBoy : "Out for delivery";
             case DELIVERED -> "Parcel delivered to recipient";
+            case FAILED -> "Delivery attempt failed";
             case RETURNED -> "Parcel returned to hub";
             case CANCELLED -> "Parcel cancelled";
         };

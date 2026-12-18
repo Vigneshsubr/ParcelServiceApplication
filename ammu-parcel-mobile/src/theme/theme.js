@@ -87,8 +87,12 @@ export const STATUS_COLORS = {
   IN_TRANSIT: { bg: '#FFEDE6', text: '#783200', label: 'In Transit' },
   OUT: { bg: '#FFEEDE', text: '#472A00', label: 'Out for Delivery' },
   DELIVERED: { bg: '#BEFFDB', text: '#003824', label: 'Delivered' },
+  FAILED: { bg: '#FFEDEA', text: '#690005', label: 'Failed' },
   RETURNED: { bg: '#FFEDEA', text: '#690005', label: 'Returned' },
   CANCELLED: { bg: '#FFEDEA', text: '#690005', label: 'Cancelled' },
+  FULLY_COLLECTED: { bg: '#BEFFDB', text: '#003824', label: 'Fully Collected' },
+  PARTIALLY_COLLECTED: { bg: '#FFEEDE', text: '#472A00', label: 'Partially Collected' },
+  NOT_COLLECTED: { bg: '#FFEDEA', text: '#690005', label: 'Not Collected' },
 };
 
 export const PAYMENT_COLORS = {

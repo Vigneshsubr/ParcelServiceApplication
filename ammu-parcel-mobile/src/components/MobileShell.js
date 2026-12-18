@@ -26,8 +26,9 @@ const ADMIN_TABS = [
 ];
 
 const STAFF_TABS = [
+  { id: 'delivery-confirm', label: 'Confirm', icon: 'truck-check-outline', activeIcon: 'truck-check' },
   { id: 'staff-dashboard', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
-  { id: 'deliveries', label: 'Deliveries', icon: 'truck-delivery-outline', activeIcon: 'truck-delivery' },
+  { id: 'deliveries', label: 'Parcels', icon: 'truck-delivery-outline', activeIcon: 'truck-delivery' },
   { id: 'add', label: 'Book', icon: 'package-variant-closed-plus', activeIcon: 'package-variant-closed-plus' },
   { id: 'profile', label: 'Profile', icon: 'account-outline', activeIcon: 'account' },
 ];
@@ -41,6 +42,7 @@ const CUSTOMER_TABS = [
 
 const ADMIN_DRAWER_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: 'view-dashboard-outline' },
+  { id: 'delivery-confirm', label: "Today's Delivery", icon: 'truck-check-outline' },
   { id: 'deliveries', label: 'All Parcels', icon: 'package-variant-closed' },
   { id: 'add', label: 'New Parcel Booking', icon: 'package-variant-closed-plus' },
   { id: 'bookings', label: "Today's Bookings", icon: 'calendar-today' },
@@ -55,6 +57,7 @@ const ADMIN_DRAWER_ITEMS = [
 ];
 
 const STAFF_DRAWER_ITEMS = [
+  { id: 'delivery-confirm', label: "Today's Delivery & Collection", icon: 'truck-check-outline' },
   { id: 'staff-dashboard', label: 'Staff Dashboard', icon: 'home-outline' },
   { id: 'add', label: 'Book Parcel', icon: 'package-variant-closed-plus' },
   { id: 'deliveries', label: 'My Deliveries', icon: 'truck-delivery-outline' },
@@ -97,7 +100,10 @@ export default function MobileShell({
   const drawerItems = role === 'STAFF' ? STAFF_DRAWER_ITEMS : ADMIN_DRAWER_ITEMS;
 
   const isDashboardHeader =
-    activeTab === 'dashboard' || activeTab === 'customer-dashboard' || activeTab === 'staff-dashboard';
+    activeTab === 'dashboard' ||
+    activeTab === 'customer-dashboard' ||
+    activeTab === 'staff-dashboard' ||
+    activeTab === 'delivery-confirm';
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>

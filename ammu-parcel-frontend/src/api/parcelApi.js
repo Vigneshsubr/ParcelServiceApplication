@@ -450,3 +450,33 @@ export function markAllNotificationsRead() {
 export function listAuditLogs() {
   return request('/api/audit-logs');
 }
+
+export function getDailyDeliveries(date = '') {
+  const q = date ? `?date=${encodeURIComponent(date)}` : '';
+  return request(`/api/deliveries/daily${q}`);
+}
+
+export function confirmParcelDelivery(parcelNo, payload) {
+  return request(`/api/deliveries/${encodeURIComponent(parcelNo)}/confirm`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getParcelAttempts(parcelNo) {
+  return request(`/api/deliveries/${encodeURIComponent(parcelNo)}/attempts`);
+}
+
+export function getCollectionReport(date = '') {
+  const q = date ? `?date=${encodeURIComponent(date)}` : '';
+  return request(`/api/deliveries/collection-report${q}`);
+}
+
+export function recordDriverHandover(payload) {
+  return request('/api/deliveries/handovers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
