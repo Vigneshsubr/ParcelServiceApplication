@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Download, IndianRupee, Plus, RotateCcw } from 'lucide-react';
 import {
   collectPayment,
-  downloadParcelsCsv,
+  downloadReportCsv,
   listParcels,
   listPayments,
+  listRefunds,
   refundPayment,
 } from '../api/parcelApi';
 import TruckLoader from '../components/TruckLoader';
@@ -12,6 +13,7 @@ import { formatBookedDateTime } from '../utils/parcelReceipt';
 
 export default function PaymentsPage() {
   const [payments, setPayments] = useState([]);
+  const [refunds, setRefunds] = useState([]);
   const [parcels, setParcels] = useState([]);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -19,20 +21,25 @@ export default function PaymentsPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const [collectTarget, setCollectTarget] = useState(null);
   const [collectForm, setCollectForm] = useState({ amount: '', paymentMode: 'CASH', notes: '' });
+  const [refundTarget, setRefundTarget] = useState(null);
+  const [refundForm, setRefundForm] = useState({ amount: '', reason: '' });
   const [saving, setSaving] = useState(false);
 
   async function load() {
     setLoading(true);
     try {
-      const [txs, allParcels] = await Promise.all([
+      const [txs, allParcels, refundRows] = await Promise.all([
         listPayments({ from, to, mode, search }),
         listParcels(),
+        listRefunds(from, to),
       ]);
       setPayments(txs || []);
       setParcels(allParcels || []);
+      setRefunds(refundRows || []);
       setError('');
     } catch (err) {
       setError(err.message || 'Failed to load payments.');
@@ -43,11 +50,12 @@ export default function PaymentsPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([listPayments({ from, to, mode }), listParcels()])
-      .then(([txs, allParcels]) => {
+    Promise.all([listPayments({ from, to, mode }), listParcels(), listRefunds(from, to)])
+      .then(([txs, allParcels, refundRows]) => {
         if (!active) return;
         setPayments(txs || []);
         setParcels(allParcels || []);
+        setRefunds(refundRows || []);
         setError('');
       })
       .catch((err) => {
@@ -69,10 +77,18 @@ export default function PaymentsPage() {
     [parcels]
   );
 
-  const totalCollected = useMemo(
-    () => payments.filter((t) => t.paymentStatus === 'SUCCESS').reduce((s, t) => s + Number(t.amount || 0), 0),
+  const grossCollected = useMemo(
+    () =>
+      payments
+        .filter((t) => ['SUCCESS', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(t.paymentStatus))
+        .reduce((s, t) => s + Number(t.amount || 0), 0),
     [payments]
   );
+  const totalRefunded = useMemo(
+    () => refunds.reduce((s, r) => s + Number(r.refundAmount || 0), 0),
+    [refunds]
+  );
+  const netCollected = useMemo(() => grossCollected - totalRefunded, [grossCollected, totalRefunded]);
   const totalPending = useMemo(
     () => pendingParcels.reduce((s, p) => s + Number(p.balanceAmount || 0), 0),
     [pendingParcels]
@@ -83,16 +99,42 @@ export default function PaymentsPage() {
     if (!collectTarget) return;
     setSaving(true);
     setError('');
+    setNotice('');
     try {
+      const idemKey = `WEB-COL-${collectTarget.parcelNo}-${Date.now()}`;
       await collectPayment(collectTarget.parcelNo, {
         amount: Number(collectForm.amount),
         paymentMode: collectForm.paymentMode,
         notes: collectForm.notes,
+        idempotencyKey: idemKey,
       });
+      setNotice(`Recorded ₹${Number(collectForm.amount).toFixed(2)} for ${collectTarget.parcelNo}.`);
       setCollectTarget(null);
       await load();
     } catch (err) {
       setError(err.message || 'Collection failed.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRefundSubmit(e) {
+    e.preventDefault();
+    if (!refundTarget) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await refundPayment(refundTarget.id, {
+        refundAmount: Number(refundForm.amount),
+        reason: refundForm.reason.trim() || 'Admin refund',
+        idempotencyKey: `WEB-RFD-${refundTarget.id}-${Date.now()}`,
+      });
+      setNotice(`Refunded ₹${Number(refundForm.amount).toFixed(2)} on ${refundTarget.paymentRef}.`);
+      setRefundTarget(null);
+      await load();
+    } catch (err) {
+      setError(err.message || 'Refund failed.');
     } finally {
       setSaving(false);
     }
@@ -105,19 +147,32 @@ export default function PaymentsPage() {
           <h1 className="page-title">Payments & Outstanding Balances</h1>
           <p className="page-subtitle">Track collected transactions, collect pending/partial payments, and export Excel CSV reports.</p>
         </div>
-        <button type="button" className="btn btn-secondary" onClick={() => downloadParcelsCsv(from, to)}>
-          <Download size={15} /> Export Excel (CSV)
-        </button>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-outline" onClick={() => downloadReportCsv(from, to, 'refunds')}>
+            <Download size={15} /> Refunds CSV
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => downloadReportCsv(from, to, 'collection')}>
+            <Download size={15} /> Collections CSV
+          </button>
+        </div>
       </div>
 
       <div className="kpi-grid">
         <div className="kpi-card">
-          <div className="kpi-label">Collected (Filtered Ledger)</div>
-          <div className="kpi-value tabular">₹{totalCollected.toFixed(2)}</div>
+          <div className="kpi-label">Gross Collection</div>
+          <div className="kpi-value tabular">₹{grossCollected.toFixed(2)}</div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label">Outstanding Balance ({pendingParcels.length} parcels)</div>
-          <div className="kpi-value tabular">₹{totalPending.toFixed(2)}</div>
+          <div className="kpi-label">Total Refunds</div>
+          <div className="kpi-value tabular" style={{ color: '#B91C1C' }}>₹{totalRefunded.toFixed(2)}</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Net Collection</div>
+          <div className="kpi-value tabular" style={{ color: '#15803D' }}>₹{netCollected.toFixed(2)}</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label">Outstanding Balance ({pendingParcels.length})</div>
+          <div className="kpi-value tabular" style={{ color: '#EA580C' }}>₹{totalPending.toFixed(2)}</div>
         </div>
       </div>
 
@@ -129,6 +184,7 @@ export default function PaymentsPage() {
             <option value="">All Modes</option>
             <option value="CASH">Cash</option>
             <option value="UPI">UPI</option>
+            <option value="CARD">Card</option>
             <option value="BANK_TRANSFER">Bank Transfer</option>
             <option value="OTHER">Other</option>
           </select>
@@ -145,6 +201,7 @@ export default function PaymentsPage() {
       </div>
 
       {error && <div className="alert alert-error">{error}</div>}
+      {notice && <div className="alert alert-success">{notice}</div>}
       {loading && <TruckLoader label="Loading payments ledger..." />}
 
       <div className="card">
@@ -211,32 +268,83 @@ export default function PaymentsPage() {
               </tr>
             </thead>
             <tbody>
-              {payments.map((t) => (
-                <tr key={t.id}>
-                  <td><strong>{t.paymentRef}</strong></td>
-                  <td>{t.parcelNo}</td>
-                  <td className="tabular"><strong>₹{Number(t.amount || 0).toFixed(2)}</strong></td>
-                  <td>{t.paymentMode}</td>
-                  <td><span className={`badge ${t.paymentStatus === 'REFUNDED' ? 'badge-RETURNED' : 'badge-DELIVERED'}`}>{t.paymentStatus}</span></td>
-                  <td>{t.collectedByName || '—'}</td>
-                  <td style={{ fontSize: '12px' }}>{formatBookedDateTime(t.collectedAt)}</td>
-                  <td>
-                    {t.paymentStatus !== 'REFUNDED' && (
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-xs"
-                        onClick={() => {
-                          if (window.confirm(`Mark transaction ${t.paymentRef} (₹${t.amount}) as refunded?`)) {
-                            refundPayment(t.id, 'Admin refund').then(load).catch((e) => setError(e.message));
-                          }
-                        }}
-                      >
-                        <RotateCcw size={12} /> Refund
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {payments.map((t) => {
+                const refundedAmt = Number(t.refundedAmount || 0);
+                const netAmt = Number(t.netAmount ?? (Number(t.amount || 0) - refundedAmt));
+                const refundable = Math.max(0, Number(t.amount || 0) - refundedAmt);
+                return (
+                  <tr key={t.id}>
+                    <td><strong>{t.paymentRef}</strong></td>
+                    <td>{t.parcelNo}</td>
+                    <td className="tabular">
+                      <strong>₹{Number(t.amount || 0).toFixed(2)}</strong>
+                      {refundedAmt > 0 && (
+                        <div style={{ fontSize: '11px', color: '#B91C1C' }}>
+                          Refund: -₹{refundedAmt.toFixed(2)} • Net: ₹{netAmt.toFixed(2)}
+                        </div>
+                      )}
+                    </td>
+                    <td>{t.paymentMode}</td>
+                    <td>
+                      <span className={`badge ${t.paymentStatus === 'REFUNDED' ? 'badge-RETURNED' : t.paymentStatus === 'PARTIALLY_REFUNDED' ? 'badge-OUT' : 'badge-DELIVERED'}`}>
+                        {t.paymentStatus}
+                      </span>
+                    </td>
+                    <td>{t.collectedByName || '—'}</td>
+                    <td style={{ fontSize: '12px' }}>{formatBookedDateTime(t.collectedAt)}</td>
+                    <td>
+                      {refundable > 0 && t.paymentStatus !== 'REFUNDED' && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-xs"
+                          onClick={() => {
+                            setRefundTarget(t);
+                            setRefundForm({ amount: String(refundable.toFixed(2)), reason: 'Customer adjustment' });
+                          }}
+                        >
+                          <RotateCcw size={12} /> Refund
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header"><h2 className="card-title">Refund History Ledger ({refunds.length})</h2></div>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Refund Ref</th>
+                <th>Original Payment</th>
+                <th>Parcel</th>
+                <th>Refund Amount</th>
+                <th>Reason</th>
+                <th>Refunded By</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {refunds.length === 0 ? (
+                <tr><td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '16px' }}>No refunds recorded in selected period.</td></tr>
+              ) : (
+                refunds.map((r) => (
+                  <tr key={r.id}>
+                    <td><strong>{r.refundRef}</strong></td>
+                    <td>{r.paymentRef}</td>
+                    <td>{r.parcelNo}</td>
+                    <td className="tabular" style={{ color: '#B91C1C', fontWeight: 700 }}>-₹{Number(r.refundAmount || 0).toFixed(2)}</td>
+                    <td>{r.reason}</td>
+                    <td>{r.refundedByName || 'Admin'}</td>
+                    <td style={{ fontSize: '12px' }}>{formatBookedDateTime(r.createdAt)}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -269,6 +377,7 @@ export default function PaymentsPage() {
               >
                 <option value="CASH">Cash</option>
                 <option value="UPI">UPI</option>
+                <option value="CARD">Card</option>
                 <option value="BANK_TRANSFER">Bank Transfer</option>
                 <option value="OTHER">Other</option>
               </select>
@@ -281,6 +390,44 @@ export default function PaymentsPage() {
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
                 <button type="button" className="btn btn-outline" onClick={() => setCollectTarget(null)}>Cancel</button>
                 <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Recording...' : 'Record Payment'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {refundTarget && (
+        <div className="modal-backdrop" onClick={() => setRefundTarget(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h3 className="card-title" style={{ marginBottom: '10px' }}>
+              <RotateCcw size={16} style={{ display: 'inline' }} /> Refund Payment — {refundTarget.paymentRef}
+            </h3>
+            <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginBottom: '10px' }}>
+              Parcel: <strong>{refundTarget.parcelNo}</strong> • Refundable balance: <strong>₹{Math.max(0, Number(refundTarget.amount || 0) - Number(refundTarget.refundedAmount || 0)).toFixed(2)}</strong>
+            </p>
+            <form onSubmit={handleRefundSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <label className="form-label">Refund Amount (₹) *</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={Math.max(0, Number(refundTarget.amount || 0) - Number(refundTarget.refundedAmount || 0))}
+                className="input tabular"
+                value={refundForm.amount}
+                onChange={(e) => setRefundForm({ ...refundForm, amount: e.target.value })}
+                required
+              />
+              <label className="form-label">Refund Reason *</label>
+              <input
+                className="input"
+                placeholder="Reason for partial/full refund"
+                value={refundForm.reason}
+                onChange={(e) => setRefundForm({ ...refundForm, reason: e.target.value })}
+                required
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button type="button" className="btn btn-outline" onClick={() => setRefundTarget(null)}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Processing...' : 'Confirm Refund'}</button>
               </div>
             </form>
           </div>

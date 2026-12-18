@@ -420,7 +420,7 @@ export default function TodaysBookingsPage({ onOpenReceipt }) {
                 <th>Boxes</th>
                 <th>Amount</th>
                 <th>Payment</th>
-                <th>Staff</th>
+                <th>Booked By / Assigned</th>
                 <th>Status</th>
                 <th>Receipt</th>
               </tr>
@@ -486,7 +486,12 @@ export default function TodaysBookingsPage({ onOpenReceipt }) {
                           <span className="bookings-pay-mode">{p.paymentMode}</span>
                         )}
                       </td>
-                      <td>{p.deliveryBoy || '—'}</td>
+                      <td>
+                        <div style={{ fontSize: '11.5px', lineHeight: 1.4 }}>
+                          <div>Booked: <strong>{p.bookedBy || p.broughtBy || '—'}</strong></div>
+                          <div>Assigned: <strong>{p.assignedStaff || p.deliveryBoy || 'Unassigned'}</strong></div>
+                        </div>
+                      </td>
                       <td>
                         <StatusBadge status={p.status} />
                       </td>

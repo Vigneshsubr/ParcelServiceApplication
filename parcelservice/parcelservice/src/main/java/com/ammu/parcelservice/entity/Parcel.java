@@ -113,6 +113,33 @@ public class Parcel {
     @Column(name = "failure_reason", length = 160)
     private String failureReason;
 
+    @Column(name = "booked_by_name", length = 100)
+    private String bookedByName;
+
+    @Column(name = "assigned_staff_user_id")
+    private Long assignedStaffUserId;
+
+    @Column(name = "reschedule_count")
+    private Integer rescheduleCount = 0;
+
+    @Column(name = "return_reason", length = 255)
+    private String returnReason;
+
+    @Column(name = "return_requested_by", length = 100)
+    private String returnRequestedBy;
+
+    @Column(name = "return_requested_at")
+    private LocalDateTime returnRequestedAt;
+
+    @Column(name = "return_reviewed_by", length = 100)
+    private String returnReviewedBy;
+
+    @Column(name = "return_reviewed_at")
+    private LocalDateTime returnReviewedAt;
+
+    @Column(name = "return_rejection_reason", length = 255)
+    private String returnRejectionReason;
+
     public String getParcelNo() {
         return parcelNo;
     }
@@ -351,5 +378,77 @@ public class Parcel {
 
     public void setFailureReason(String failureReason) {
         this.failureReason = failureReason;
+    }
+
+    public String getBookedByName() {
+        return bookedByName;
+    }
+
+    public void setBookedByName(String bookedByName) {
+        this.bookedByName = bookedByName;
+    }
+
+    public Long getAssignedStaffUserId() {
+        return assignedStaffUserId;
+    }
+
+    public void setAssignedStaffUserId(Long assignedStaffUserId) {
+        this.assignedStaffUserId = assignedStaffUserId;
+    }
+
+    public Integer getRescheduleCount() {
+        return rescheduleCount;
+    }
+
+    public void setRescheduleCount(Integer rescheduleCount) {
+        this.rescheduleCount = rescheduleCount;
+    }
+
+    public String getReturnReason() {
+        return returnReason;
+    }
+
+    public void setReturnReason(String returnReason) {
+        this.returnReason = returnReason;
+    }
+
+    public String getReturnRequestedBy() {
+        return returnRequestedBy;
+    }
+
+    public void setReturnRequestedBy(String returnRequestedBy) {
+        this.returnRequestedBy = returnRequestedBy;
+    }
+
+    public LocalDateTime getReturnRequestedAt() {
+        return returnRequestedAt;
+    }
+
+    public void setReturnRequestedAt(LocalDateTime returnRequestedAt) {
+        this.returnRequestedAt = returnRequestedAt;
+    }
+
+    public String getReturnReviewedBy() {
+        return returnReviewedBy;
+    }
+
+    public void setReturnReviewedBy(String returnReviewedBy) {
+        this.returnReviewedBy = returnReviewedBy;
+    }
+
+    public LocalDateTime getReturnReviewedAt() {
+        return returnReviewedAt;
+    }
+
+    public void setReturnReviewedAt(LocalDateTime returnReviewedAt) {
+        this.returnReviewedAt = returnReviewedAt;
+    }
+
+    public String getReturnRejectionReason() {
+        return returnRejectionReason;
+    }
+
+    public void setReturnRejectionReason(String returnRejectionReason) {
+        this.returnRejectionReason = returnRejectionReason;
     }
 }

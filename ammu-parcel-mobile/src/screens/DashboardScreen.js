@@ -24,7 +24,12 @@ export default function DashboardScreen({
     const fromDt = new Date(today);
     if (range === '7d') fromDt.setDate(fromDt.getDate() - 6);
     if (range === '30d') fromDt.setDate(fromDt.getDate() - 29);
-    const from = range === 'today' ? to : fromDt.toISOString().slice(0, 10);
+    const from =
+      range === 'today'
+        ? to
+        : range === 'month'
+          ? `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`
+          : fromDt.toISOString().slice(0, 10);
 
     try {
       const [dash, parcels] = await Promise.all([getDashboardReport(from, to), listParcels()]);
@@ -103,8 +108,9 @@ export default function DashboardScreen({
         <View style={styles.rangeRow}>
           {[
             { id: 'today', label: 'Today' },
-            { id: '7d', label: '7 Days' },
-            { id: '30d', label: '30 Days' },
+            { id: '7d', label: '7D' },
+            { id: '30d', label: '30D' },
+            { id: 'month', label: 'Month' },
           ].map((opt) => {
             const active = range === opt.id;
             return (
@@ -121,35 +127,41 @@ export default function DashboardScreen({
 
         {error ? <Text style={styles.errorBox}>{error}</Text> : null}
 
-        {/* 6 Stitch Admin KPIs Grid */}
+        {/* Reconciled Stitch Admin KPIs Grid */}
         <View style={styles.kpiGrid}>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Today's Parcels</Text>
-            <Text style={styles.kpiValue}>{report?.todaysBookings ?? 0}</Text>
+            <Text style={styles.kpiLabel}>Bookings (Today / Range)</Text>
+            <Text style={styles.kpiValue}>{report?.todaysBookings ?? 0} / {report?.totalBookingsInRange ?? 0}</Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Collected Revenue</Text>
+            <Text style={styles.kpiLabel}>Net Revenue (Gross - Ref)</Text>
             <Text style={[styles.kpiValue, { color: COLORS.onSuccessContainer }]}>
-              ₹{Number(report?.collectedTotal || 0).toFixed(0)}
+              ₹{Number(report?.netCollection ?? report?.collectedTotal ?? 0).toFixed(0)}
             </Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Pending Payments</Text>
-            <Text style={[styles.kpiValue, { color: COLORS.error }]}>
-              ₹{Number(report?.pendingPaymentsTotal || 0).toFixed(0)}
+            <Text style={styles.kpiLabel}>Cash / UPI / Card</Text>
+            <Text style={[styles.kpiValue, { fontSize: 14 }]}>
+              ₹{Number(report?.cashTotal || 0).toFixed(0)} / ₹{Number(report?.upiTotal || 0).toFixed(0)} / ₹{Number(report?.cardTotal || 0).toFixed(0)}
             </Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Total Customers</Text>
-            <Text style={styles.kpiValue}>{report?.totalCustomers ?? 0}</Text>
+            <Text style={styles.kpiLabel}>Refunds / Driver Cash</Text>
+            <Text style={[styles.kpiValue, { fontSize: 15, color: COLORS.primaryText }]}>
+              -₹{Number(report?.totalRefunds || 0).toFixed(0)} / ₹{Number(report?.driverCashBalance || 0).toFixed(0)}
+            </Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Pending Deliveries</Text>
-            <Text style={[styles.kpiValue, { color: COLORS.primaryText }]}>{report?.pendingCount ?? 0}</Text>
+            <Text style={styles.kpiLabel}>Pending / Shop Due</Text>
+            <Text style={[styles.kpiValue, { fontSize: 15, color: COLORS.error }]}>
+              ₹{Number(report?.pendingPaymentsTotal || 0).toFixed(0)} / ₹{Number(report?.shopPendingTotal || 0).toFixed(0)}
+            </Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Delivered Parcels</Text>
-            <Text style={styles.kpiValue}>{report?.deliveredCount ?? 0}</Text>
+            <Text style={styles.kpiLabel}>Deliv / Pend / Failed</Text>
+            <Text style={[styles.kpiValue, { fontSize: 16 }]}>
+              {report?.deliveredCount ?? 0} / {report?.pendingCount ?? 0} / {report?.failedCount ?? 0}
+            </Text>
           </View>
         </View>
 

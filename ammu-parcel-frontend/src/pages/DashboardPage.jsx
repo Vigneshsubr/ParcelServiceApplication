@@ -7,7 +7,6 @@ import {
   FileText,
   PackagePlus,
   RefreshCw,
-  Store,
   Truck,
   Wallet,
 } from 'lucide-react';
@@ -35,12 +34,15 @@ import TruckLoader from '../components/TruckLoader';
 
 const STATUS_COLORS = {
   BOOKED: '#6D28D9',
+  PICKED_UP: '#0284C7',
+  IN_TRANSIT: '#0F766E',
   OUT: '#1D4ED8',
+  FAILED: '#E11D48',
   DELIVERED: '#15803D',
   RETURNED: '#B91C1C',
 };
 
-const MODE_COLORS = ['#172B4D', '#F97316'];
+const MODE_COLORS = ['#172B4D', '#F97316', '#2563EB', '#64748B'];
 
 function isoOffsetDays(offsetDays = 0) {
   const dt = new Date();
@@ -82,6 +84,8 @@ function describeParcelEvent(parcel) {
 
 export default function DashboardPage({ user, onNavigate, onOpenReceipt }) {
   const [rangeKey, setRangeKey] = useState('7d');
+  const [customFrom, setCustomFrom] = useState(() => isoOffsetDays(-6));
+  const [customTo, setCustomTo] = useState(() => isoOffsetDays(0));
   const [report, setReport] = useState(null);
   const [parcels, setParcels] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -92,8 +96,16 @@ export default function DashboardPage({ user, onNavigate, onOpenReceipt }) {
     const end = isoOffsetDays(0);
     if (rangeKey === 'today') return { from: end, to: end };
     if (rangeKey === '30d') return { from: isoOffsetDays(-29), to: end };
+    if (rangeKey === 'month') {
+      const dt = new Date();
+      const first = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-01`;
+      return { from: first, to: end };
+    }
+    if (rangeKey === 'custom') {
+      return { from: customFrom || end, to: customTo || end };
+    }
     return { from: isoOffsetDays(-6), to: end };
-  }, [rangeKey]);
+  }, [rangeKey, customFrom, customTo]);
 
   useEffect(() => {
     let active = true;
@@ -165,12 +177,14 @@ export default function DashboardPage({ user, onNavigate, onOpenReceipt }) {
               { key: 'today', label: 'Today' },
               { key: '7d', label: '7D' },
               { key: '30d', label: '30D' },
+              { key: 'month', label: 'This Month' },
+              { key: 'custom', label: 'Custom' },
             ].map((opt) => (
               <button
                 key={opt.key}
                 type="button"
                 className={`seg-btn ${rangeKey === opt.key ? 'active' : ''}`}
-                style={{ minWidth: '62px' }}
+                style={{ minWidth: '58px' }}
                 onClick={() => {
                   setLoading(true);
                   setRangeKey(opt.key);
@@ -180,6 +194,26 @@ export default function DashboardPage({ user, onNavigate, onOpenReceipt }) {
               </button>
             ))}
           </div>
+
+          {rangeKey === 'custom' && (
+            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+              <input
+                type="date"
+                className="input"
+                style={{ width: '142px', height: '34px' }}
+                value={customFrom}
+                onChange={(e) => setCustomFrom(e.target.value)}
+              />
+              <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>to</span>
+              <input
+                type="date"
+                className="input"
+                style={{ width: '142px', height: '34px' }}
+                value={customTo}
+                onChange={(e) => setCustomTo(e.target.value)}
+              />
+            </div>
+          )}
 
           <button
             type="button"
@@ -219,44 +253,25 @@ export default function DashboardPage({ user, onNavigate, onOpenReceipt }) {
 
       {report && (
         <>
-          {/* 5 Smart KPI Cards */}
+          {/* 14+ Reconciled Operational & Financial KPI Cards */}
           <div className="kpi-grid-5">
             <div className="kpi-card">
               <div className="kpi-top">
-                <span className="kpi-label">Today&apos;s Bookings</span>
-                <span className="kpi-icon">
-                  <CalendarDays size={15} />
-                </span>
+                <span className="kpi-label">Bookings (Today / Range)</span>
+                <span className="kpi-icon"><CalendarDays size={15} /></span>
               </div>
-              <div className="kpi-value tabular">{report.todaysBookings}</div>
-              <div className="kpi-foot tabular">Total shipments: {parcels.length}</div>
-            </div>
-
-            <div className="kpi-card">
-              <div className="kpi-top">
-                <span className="kpi-label">Active Queue</span>
-                <span className="kpi-icon">
-                  <Truck size={15} />
-                </span>
-              </div>
-              <div className="kpi-value tabular">{report.pendingCount}</div>
-              <div className="kpi-foot tabular">
-                Booked: {statusMap.BOOKED} • Out: {statusMap.OUT}
-              </div>
+              <div className="kpi-value tabular">{report.totalBookingsInRange ?? report.todaysBookings}</div>
+              <div className="kpi-foot tabular">Today: {report.todaysBookings} • Total Parcels: {report.totalParcels}</div>
             </div>
 
             <div className="kpi-card">
               <div className="kpi-top">
                 <span className="kpi-label">Delivered</span>
-                <span className="kpi-icon">
-                  <CheckCircle2 size={15} color="#15803D" />
-                </span>
+                <span className="kpi-icon"><CheckCircle2 size={15} color="#15803D" /></span>
               </div>
-              <div className="kpi-value tabular" style={{ color: '#15803D' }}>
-                {report.deliveredCount}
-              </div>
+              <div className="kpi-value tabular" style={{ color: '#15803D' }}>{report.deliveredCount}</div>
               <div>
-                <div className="kpi-foot tabular">Completion rate: {deliveryRate}%</div>
+                <div className="kpi-foot tabular">Pending: {report.pendingCount} • Failed: {report.failedCount ?? 0}</div>
                 <div className="kpi-meter-track">
                   <div className="kpi-meter-fill" style={{ width: `${deliveryRate}%`, background: '#15803D' }} />
                 </div>
@@ -265,17 +280,15 @@ export default function DashboardPage({ user, onNavigate, onOpenReceipt }) {
 
             <div className="kpi-card kpi-card-highlight">
               <div className="kpi-top">
-                <span className="kpi-label">Collected (Cash + UPI)</span>
-                <span className="kpi-icon orange">
-                  <Wallet size={15} />
-                </span>
+                <span className="kpi-label">Net Collection</span>
+                <span className="kpi-icon orange"><Wallet size={15} /></span>
               </div>
               <div className="kpi-value tabular" style={{ color: '#EA580C' }}>
-                ₹{Number(report.collectedTotal).toFixed(0)}
+                ₹{Number(report.netCollection ?? report.collectedTotal ?? 0).toFixed(0)}
               </div>
               <div>
                 <div className="kpi-foot tabular">
-                  Cash ₹{Number(report.cashTotal).toFixed(0)} • UPI ₹{Number(report.upiTotal).toFixed(0)}
+                  Gross ₹{Number(report.grossCollection ?? report.collectedTotal ?? 0).toFixed(0)} • Refunds -₹{Number(report.totalRefunds ?? 0).toFixed(0)}
                 </div>
                 <div className="kpi-meter-track">
                   <div className="kpi-meter-fill" style={{ width: `${cashSharePct}%` }} />
@@ -285,14 +298,68 @@ export default function DashboardPage({ user, onNavigate, onOpenReceipt }) {
 
             <div className="kpi-card">
               <div className="kpi-top">
-                <span className="kpi-label">Shop Pending</span>
-                <span className="kpi-icon">
-                  <Store size={15} />
-                </span>
+                <span className="kpi-label">Pending Payments</span>
+                <span className="kpi-icon"><Clock size={15} color="#B45309" /></span>
               </div>
-              <div className="kpi-value tabular">₹{Number(report.shopPendingTotal).toFixed(0)}</div>
+              <div className="kpi-value tabular" style={{ color: '#B45309' }}>
+                ₹{Number(report.pendingPaymentsTotal || 0).toFixed(0)}
+              </div>
+              <div className="kpi-foot tabular">Shop ACCOUNT Pending: ₹{Number(report.shopPendingTotal || 0).toFixed(0)}</div>
+            </div>
+
+            <div className="kpi-card">
+              <div className="kpi-top">
+                <span className="kpi-label">Driver Cash Balance</span>
+                <span className="kpi-icon"><Truck size={15} color="#172B4D" /></span>
+              </div>
+              <div className="kpi-value tabular">₹{Number(report.driverCashBalance ?? 0).toFixed(0)}</div>
               <div className="kpi-foot tabular">
-                {(report.shopPending || []).length} shop(s) on account
+                Cash ₹{Number(report.cashTotal || 0).toFixed(0)} − Verified ₹{Number(report.verifiedCashHandedOver || 0).toFixed(0)}
+              </div>
+            </div>
+          </div>
+
+          <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', marginTop: '10px', marginBottom: '16px' }}>
+            <div className="kpi-card">
+              <div className="kpi-label">Total Parcels (Active DB)</div>
+              <div className="kpi-value tabular" style={{ fontSize: '20px' }}>{report.totalParcels}</div>
+              <div className="kpi-foot tabular">Booked: {statusMap.BOOKED} • Out: {statusMap.OUT}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Pending / Failed</div>
+              <div className="kpi-value tabular" style={{ fontSize: '20px' }}>
+                {report.pendingCount} / <span style={{ color: '#B91C1C' }}>{report.failedCount ?? 0}</span>
+              </div>
+              <div className="kpi-foot tabular">Unresolved queue / failed</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Gross / Refunds</div>
+              <div className="kpi-value tabular" style={{ fontSize: '20px' }}>
+                ₹{Number(report.grossCollection ?? report.collectedTotal ?? 0).toFixed(0)}
+              </div>
+              <div className="kpi-foot tabular" style={{ color: '#B91C1C' }}>
+                Refunds: ₹{Number(report.totalRefunds ?? 0).toFixed(0)}
+              </div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Cash Collection</div>
+              <div className="kpi-value tabular" style={{ fontSize: '20px' }}>₹{Number(report.cashTotal || 0).toFixed(0)}</div>
+              <div className="kpi-foot tabular">Unverified Handover: ₹{Number(report.unverifiedCashHandedOver || 0).toFixed(0)}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">UPI / Card Collection</div>
+              <div className="kpi-value tabular" style={{ fontSize: '20px' }}>
+                ₹{Number(report.upiTotal || 0).toFixed(0)} / ₹{Number(report.cardTotal || 0).toFixed(0)}
+              </div>
+              <div className="kpi-foot tabular">Other: ₹{Number(report.otherTotal || 0).toFixed(0)}</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Month Revenue / Shop Due</div>
+              <div className="kpi-value tabular" style={{ fontSize: '20px', color: '#15803D' }}>
+                ₹{Number(report.monthlyRevenue || 0).toFixed(0)}
+              </div>
+              <div className="kpi-foot tabular">
+                {(report.shopPending || []).length} shop(s) • ₹{Number(report.shopPendingTotal || 0).toFixed(0)}
               </div>
             </div>
           </div>
@@ -379,9 +446,9 @@ export default function DashboardPage({ user, onNavigate, onOpenReceipt }) {
             <div className="card">
               <div className="chart-head-row">
                 <h2 className="chart-title" style={{ margin: 0 }}>
-                  Cash vs UPI (₹)
+                  Cash vs UPI vs Card (₹)
                 </h2>
-                <span className="chart-pill-meta">Collections</span>
+                <span className="chart-pill-meta">Gross modes</span>
               </div>
               <div className="chart-box">
                 <ResponsiveContainer width="100%" height={205}>

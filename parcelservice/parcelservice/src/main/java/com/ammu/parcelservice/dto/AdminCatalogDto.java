@@ -69,6 +69,8 @@ public final class AdminCatalogDto {
             long deliveredCount,
             BigDecimal collectedCash,
             BigDecimal collectedUpi,
+            BigDecimal collectedCard,
+            BigDecimal collectedOther,
             BigDecimal collectedTotal
     ) {
     }

@@ -24,6 +24,11 @@ public class AuditService {
 
     @Transactional
     public void record(String action, String entityType, String entityId, String details) {
+        record(action, entityType, entityId, details, null, null);
+    }
+
+    @Transactional
+    public void record(String action, String entityType, String entityId, String details, String previousValue, String newValue) {
         AuthUserResponse actor = AuthContextHolder.get();
         AuditLog log = new AuditLog();
         log.setActorUserId(actor != null ? actor.id() : null);
@@ -32,9 +37,16 @@ public class AuditService {
         log.setAction(action);
         log.setEntityType(entityType);
         log.setEntityId(entityId);
-        log.setDetails(details != null && details.length() > 395 ? details.substring(0, 395) : details);
+        log.setDetails(truncate(details, 395));
+        log.setPreviousValue(truncate(previousValue, 495));
+        log.setNewValue(truncate(newValue, 495));
         log.setCreatedAt(LocalDateTime.now());
         auditLogRepository.save(log);
+    }
+
+    private static String truncate(String val, int max) {
+        if (val == null) return null;
+        return val.length() > max ? val.substring(0, max) : val;
     }
 
     @Transactional(readOnly = true)

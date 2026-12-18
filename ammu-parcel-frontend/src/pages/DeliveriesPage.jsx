@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Calendar,
   Check,
@@ -13,10 +14,9 @@ import {
   X,
 } from 'lucide-react';
 import {
-  assignDeliveryBoy,
   cancelParcel,
+  confirmParcelDelivery,
   listParcels,
-  listStaff,
   updateParcelStatus,
 } from '../api/parcelApi';
 import { CourierEmptyIllustration } from '../components/CourierIllustrations';
@@ -25,7 +25,6 @@ import SubmitTruckButton from '../components/SubmitTruckButton';
 import TruckLoader from '../components/TruckLoader';
 import { formatBookedDateTime } from '../utils/parcelReceipt';
 
-const STAFF_OPTIONS = ['Ravi', 'Suresh', 'Karthik', 'Mani'];
 const AREA_OPTIONS = [
   'Ammapet',
   'Shevapet',
@@ -41,16 +40,15 @@ const AREA_OPTIONS = [
 ];
 
 const PAYMENT_FILTERS = ['ALL', 'PAID', 'TOPAY', 'ACCOUNT'];
+const FAILURE_REASONS = ['Customer Unavailable', 'Customer Refused', 'Wrong Address', 'Other'];
 
 const STATUS_TABS = [
   { id: '', label: 'All' },
   { id: 'BOOKED', label: 'Booked' },
-  { id: 'PICKED_UP', label: 'Picked Up' },
-  { id: 'IN_TRANSIT', label: 'In Transit' },
-  { id: 'OUT', label: 'Out' },
+  { id: 'FAILED', label: 'Failed' },
   { id: 'DELIVERED', label: 'Delivered' },
-  { id: 'RETURNED', label: 'Returned' },
-  { id: 'CANCELLED', label: 'Cancelled' },
+  { id: 'RETURN_REQUESTED', label: 'Return Req' },
+  { id: 'RETURN_APPROVED', label: 'Return Approved' },
 ];
 
 export default function DeliveriesPage({
@@ -59,39 +57,34 @@ export default function DeliveriesPage({
   searchQuery = '',
   selectedArea = 'All Areas',
 }) {
+  const isStaff = String(user?.role || '').toUpperCase() === 'STAFF';
+  const isAdmin = String(user?.role || '').toUpperCase() === 'ADMIN';
   const [search, setSearch] = useState(searchQuery);
   const [date, setDate] = useState('');
   const [area, setArea] = useState(selectedArea === 'All Areas' ? '' : selectedArea);
   const [status, setStatus] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('ALL');
-  const [assignedToMe, setAssignedToMe] = useState(false);
-  const [staffNames, setStaffNames] = useState(STAFF_OPTIONS);
 
   const [parcels, setParcels] = useState([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [reloadTick, setReloadTick] = useState(0);
 
-  // TOPAY modal prompt state when marking OUT -> DELIVERED
+  // TOPAY modal prompt state when marking DELIVERED
   const [topayPromptParcel, setTopayPromptParcel] = useState(null);
-
-  useEffect(() => {
-    listStaff(false)
-      .then((rows) => {
-        if (Array.isArray(rows) && rows.length > 0) {
-          setStaffNames(Array.from(new Set([...rows.map((r) => r.name), ...STAFF_OPTIONS])));
-        }
-      })
-      .catch(() => {});
-  }, []);
+  // Fail reason prompt modal state
+  const [failPromptParcel, setFailPromptParcel] = useState(null);
+  const [failReason, setFailReason] = useState('Customer Unavailable');
+  const [failNotes, setFailNotes] = useState('');
 
   useEffect(() => {
     let active = true;
-    listParcels({ area, date, assignedToMe })
+    listParcels({ area, date, assignedToMe: isStaff })
       .then((data) => {
         if (!active) return;
-        setParcels(data);
+        setParcels(data || []);
         setError('');
       })
       .catch((err) => {
@@ -103,10 +96,17 @@ export default function DeliveriesPage({
     return () => {
       active = false;
     };
-  }, [area, date, assignedToMe]);
+  }, [area, date, isStaff, reloadTick]);
 
   const statusCounts = useMemo(() => {
-    const counts = { '': parcels.length, BOOKED: 0, OUT: 0, DELIVERED: 0, RETURNED: 0 };
+    const counts = {
+      '': parcels.length,
+      BOOKED: 0,
+      FAILED: 0,
+      DELIVERED: 0,
+      RETURN_REQUESTED: 0,
+      RETURN_APPROVED: 0,
+    };
     parcels.forEach((p) => {
       if (counts[p.status] !== undefined) {
         counts[p.status] += 1;
@@ -126,7 +126,8 @@ export default function DeliveriesPage({
         (p.shopName || '').toLowerCase().includes(q) ||
         (p.area || '').toLowerCase().includes(q) ||
         (p.receiverAddr || '').toLowerCase().includes(q) ||
-        (p.deliveryBoy || '').toLowerCase().includes(q)
+        (p.bookedBy || '').toLowerCase().includes(q) ||
+        (p.assignedStaff || p.deliveryBoy || '').toLowerCase().includes(q)
       );
     });
   }, [parcels, search, status, paymentFilter]);
@@ -134,7 +135,7 @@ export default function DeliveriesPage({
   const summary = useMemo(() => {
     const amount = visibleParcels.reduce((sum, p) => sum + Number(p.amount || 0), 0);
     const activeCount = visibleParcels.filter(
-      (p) => p.status === 'BOOKED' || p.status === 'OUT'
+      (p) => p.status === 'BOOKED' || p.status === 'FAILED'
     ).length;
     const deliveredCount = visibleParcels.filter((p) => p.status === 'DELIVERED').length;
     return { count: visibleParcels.length, amount, activeCount, deliveredCount };
@@ -143,41 +144,6 @@ export default function DeliveriesPage({
   const hasActiveFilters = Boolean(
     search.trim() || status || area || date || paymentFilter !== 'ALL'
   );
-
-  async function handleStaffChange(parcelNo, staffName) {
-    if (!staffName) return;
-    setBusyId(parcelNo);
-    setError('');
-    setNotice('');
-    try {
-      const updated = await assignDeliveryBoy(parcelNo, staffName);
-      setParcels((prev) => prev.map((p) => (p.parcelNo === parcelNo ? updated : p)));
-      setNotice(`Assigned ${staffName} to ${parcelNo}.`);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusyId('');
-    }
-  }
-
-  async function handleMarkOut(parcel) {
-    if (!parcel.deliveryBoy) {
-      setError(`Select a delivery staff for ${parcel.parcelNo} before marking Out.`);
-      return;
-    }
-    setBusyId(parcel.parcelNo);
-    setError('');
-    setNotice('');
-    try {
-      const updated = await updateParcelStatus(parcel.parcelNo, 'OUT');
-      setParcels((prev) => prev.map((p) => (p.parcelNo === parcel.parcelNo ? updated : p)));
-      setNotice(`${parcel.parcelNo} is now OUT for delivery.`);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusyId('');
-    }
-  }
 
   async function handleMarkDelivered(parcel, paymentMode = null) {
     if (parcel.paymentType === 'TOPAY' && !parcel.paymentMode && !paymentMode) {
@@ -188,7 +154,11 @@ export default function DeliveriesPage({
     setError('');
     setNotice('');
     try {
-      const updated = await updateParcelStatus(parcel.parcelNo, 'DELIVERED', paymentMode);
+      const updated = await updateParcelStatus(
+        parcel.parcelNo,
+        'DELIVERED',
+        parcel.paymentType === 'ACCOUNT' ? null : paymentMode
+      );
       setParcels((prev) => prev.map((p) => (p.parcelNo === parcel.parcelNo ? updated : p)));
       setTopayPromptParcel(null);
       setNotice(`${parcel.parcelNo} marked DELIVERED.`);
@@ -199,29 +169,23 @@ export default function DeliveriesPage({
     }
   }
 
-  async function handleMarkReturned(parcel) {
-    setBusyId(parcel.parcelNo);
+  async function handleConfirmFail(e) {
+    e.preventDefault();
+    if (!failPromptParcel) return;
+    setBusyId(failPromptParcel.parcelNo);
     setError('');
     setNotice('');
     try {
-      const updated = await updateParcelStatus(parcel.parcelNo, 'RETURNED');
-      setParcels((prev) => prev.map((p) => (p.parcelNo === parcel.parcelNo ? updated : p)));
-      setNotice(`${parcel.parcelNo} marked RETURNED.`);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusyId('');
-    }
-  }
-
-  async function handleStepTransition(parcel, nextStatus) {
-    setBusyId(parcel.parcelNo);
-    setError('');
-    setNotice('');
-    try {
-      const updated = await updateParcelStatus(parcel.parcelNo, nextStatus);
-      setParcels((prev) => prev.map((p) => (p.parcelNo === parcel.parcelNo ? updated : p)));
-      setNotice(`${parcel.parcelNo} moved to ${nextStatus.replace('_', ' ')}.`);
+      await confirmParcelDelivery(failPromptParcel.parcelNo, {
+        status: 'FAILED',
+        failureReason: failReason,
+        notes: failNotes.trim() || null,
+        idempotencyKey: `DL-FAIL-${failPromptParcel.parcelNo}-${Date.now()}`,
+      });
+      setFailPromptParcel(null);
+      setFailNotes('');
+      setNotice(`${failPromptParcel.parcelNo} marked FAILED (${failReason}) and queued for review/reschedule.`);
+      setReloadTick((t) => t + 1);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -247,63 +211,15 @@ export default function DeliveriesPage({
 
   function renderMainButton(parcel) {
     const isBusy = busyId === parcel.parcelNo;
-    const isAdmin = user?.role === 'ADMIN';
-    if (parcel.status === 'BOOKED') {
-      return (
-        <div style={{ display: 'inline-flex', gap: '4px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="btn btn-outline btn-xs"
-            disabled={isBusy}
-            onClick={() => handleStepTransition(parcel, 'PICKED_UP')}
-          >
-            Picked Up
-          </button>
-          <SubmitTruckButton
-            type="button"
-            className="btn btn-primary btn-sm btn-cta-animated delivery-act-btn"
-            loading={isBusy}
-            loadingLabel="Updating..."
-            onClick={() => handleMarkOut(parcel)}
-          >
-            <Truck size={12} />
-            Out
-          </SubmitTruckButton>
-          {isAdmin && (
-            <button type="button" className="btn btn-outline btn-xs" onClick={() => handleCancelParcel(parcel)}>
-              Cancel
-            </button>
-          )}
-        </div>
-      );
-    }
-    if (parcel.status === 'PICKED_UP' || parcel.status === 'IN_TRANSIT') {
-      return (
-        <div style={{ display: 'inline-flex', gap: '4px', flexWrap: 'wrap' }}>
-          {parcel.status === 'PICKED_UP' && (
-            <button
-              type="button"
-              className="btn btn-outline btn-xs"
-              disabled={isBusy}
-              onClick={() => handleStepTransition(parcel, 'IN_TRANSIT')}
-            >
-              In Transit
-            </button>
-          )}
-          <SubmitTruckButton
-            type="button"
-            className="btn btn-primary btn-sm btn-cta-animated delivery-act-btn"
-            loading={isBusy}
-            loadingLabel="Updating..."
-            onClick={() => handleMarkOut(parcel)}
-          >
-            <Truck size={12} />
-            Out
-          </SubmitTruckButton>
-        </div>
-      );
-    }
-    if (parcel.status === 'OUT') {
+    const isDeliverable =
+      parcel.status === 'BOOKED' ||
+      parcel.status === 'FAILED' ||
+      parcel.status === 'RETURN_REJECTED' ||
+      parcel.status === 'PICKED_UP' ||
+      parcel.status === 'IN_TRANSIT' ||
+      parcel.status === 'OUT';
+
+    if (isDeliverable) {
       return (
         <div style={{ display: 'inline-flex', gap: '5px', flexWrap: 'wrap' }}>
           <SubmitTruckButton
@@ -316,16 +232,24 @@ export default function DeliveriesPage({
             <Check size={12} />
             Delivered
           </SubmitTruckButton>
-          <SubmitTruckButton
+          <button
             type="button"
             className="btn btn-sm delivery-act-btn delivery-btn-return"
-            loading={isBusy}
-            loadingLabel="Updating..."
-            onClick={() => handleMarkReturned(parcel)}
+            disabled={isBusy}
+            onClick={() => {
+              setFailReason('Customer Unavailable');
+              setFailNotes('');
+              setFailPromptParcel(parcel);
+            }}
           >
-            <X size={12} />
-            Returned
-          </SubmitTruckButton>
+            <AlertTriangle size={12} />
+            Failed
+          </button>
+          {isAdmin && (
+            <button type="button" className="btn btn-outline btn-xs" onClick={() => handleCancelParcel(parcel)}>
+              Cancel
+            </button>
+          )}
         </div>
       );
     }
@@ -342,29 +266,19 @@ export default function DeliveriesPage({
   }
 
   function renderStaffCell(parcel) {
-    const isTerminal =
-      parcel.status === 'DELIVERED' || parcel.status === 'RETURNED' || parcel.status === 'CANCELLED';
-    if (isTerminal) {
-      return <span style={{ fontWeight: 600 }}>{parcel.deliveryBoy || '—'}</span>;
-    }
     return (
-      <select
-        className="select delivery-staff-select"
-        aria-label={`Staff for ${parcel.parcelNo}`}
-        value={parcel.deliveryBoy || ''}
-        disabled={busyId === parcel.parcelNo}
-        onChange={(e) => handleStaffChange(parcel.parcelNo, e.target.value)}
-      >
-        <option value="">Assign staff...</option>
-        {staffNames.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-        {parcel.deliveryBoy && !staffNames.includes(parcel.deliveryBoy) && (
-          <option value={parcel.deliveryBoy}>{parcel.deliveryBoy}</option>
-        )}
-      </select>
+      <div style={{ fontSize: '11.5px', lineHeight: 1.45 }}>
+        <div>
+          <span style={{ color: 'var(--text-secondary)' }}>Booked: </span>
+          <strong>{parcel.bookedBy || parcel.broughtBy || '—'}</strong>
+        </div>
+        <div>
+          <span style={{ color: 'var(--text-secondary)' }}>Assigned: </span>
+          <strong style={{ color: 'var(--navy-primary)' }}>
+            {parcel.assignedStaff || parcel.deliveryBoy || 'Unassigned'}
+          </strong>
+        </div>
+      </div>
     );
   }
 
@@ -374,7 +288,9 @@ export default function DeliveriesPage({
         <div>
           <h1 className="page-title">Delivery List</h1>
           <p className="page-subtitle">
-            Assign delivery staff, dispatch parcels Out, and record Cash or UPI on To-Pay deliveries.
+            {isStaff
+              ? 'Parcels assigned to you via Daily Staff Assignment. Confirm Delivered or log Failed deliveries.'
+              : 'Track Booked, Delivered, and Failed parcels. Use Daily Staff Assignment to assign delivery staff by date.'}
           </p>
         </div>
       </div>
@@ -421,15 +337,6 @@ export default function DeliveriesPage({
           </div>
 
           <div className="bookings-search-actions">
-            {user?.role === 'STAFF' && (
-              <button
-                type="button"
-                className={`filter-chip ${assignedToMe ? 'active' : ''}`}
-                onClick={() => setAssignedToMe((v) => !v)}
-              >
-                My Assigned
-              </button>
-            )}
             <div className="bookings-search-box">
               <Search size={13} className="bookings-search-icon" />
               <input
@@ -551,7 +458,7 @@ export default function DeliveriesPage({
             <div className="mini-stat-label">Active Dispatch</div>
             <div className="mini-stat-val tabular">
               {summary.activeCount}
-              <span className="mini-stat-sub">Booked + Out</span>
+              <span className="mini-stat-sub">Booked + Failed</span>
             </div>
           </div>
         </div>
@@ -590,7 +497,10 @@ export default function DeliveriesPage({
                 <tr>
                   <td colSpan={7} style={{ padding: '20px' }}>
                     {loading ? 'Loading parcels...' : (
-                      <CourierEmptyIllustration title="No matching deliveries" subtitle="Try clearing your search, date, area, or status filter." />
+                      <CourierEmptyIllustration
+                        title={isStaff ? 'No deliveries assigned to you' : 'No matching deliveries'}
+                        subtitle={isStaff ? 'Admin must assign a delivery date to you in Daily Staff Assignment.' : 'Try clearing your search, date, area, or status filter.'}
+                      />
                     )}
                   </td>
                 </tr>
@@ -725,6 +635,47 @@ export default function DeliveriesPage({
                 UPI
               </SubmitTruckButton>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Failed Reason Modal */}
+      {failPromptParcel && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Mark Delivery Failed">
+          <div className="glass-card modal-box" style={{ maxWidth: '420px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <h2 style={{ margin: 0, fontSize: '15px', color: '#B91C1C' }}>
+                Mark Failed — {failPromptParcel.parcelNo}
+              </h2>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={() => setFailPromptParcel(null)}>
+                <X size={14} />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmFail} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                {FAILURE_REASONS.map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    className={`filter-chip ${failReason === r ? 'active' : ''}`}
+                    onClick={() => setFailReason(r)}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <input
+                className="input"
+                placeholder="Notes (optional)"
+                value={failNotes}
+                onChange={(e) => setFailNotes(e.target.value)}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button type="button" className="btn btn-outline" onClick={() => setFailPromptParcel(null)}>Cancel</button>
+                <button type="submit" className="btn" style={{ background: '#B91C1C', color: '#fff' }} disabled={busyId === failPromptParcel.parcelNo}>
+                  Confirm Failed
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

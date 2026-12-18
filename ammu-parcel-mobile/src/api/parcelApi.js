@@ -491,9 +491,24 @@ export function collectPayment(parcelNo, payload) {
   });
 }
 
-export function refundPayment(id, notes = '') {
-  const q = notes ? `?notes=${encodeURIComponent(notes)}` : '';
+export function refundPayment(id, payloadOrNotes = '') {
+  if (payloadOrNotes && typeof payloadOrNotes === 'object') {
+    return request(`/api/payments/${id}/refund`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payloadOrNotes),
+    });
+  }
+  const q = payloadOrNotes ? `?notes=${encodeURIComponent(payloadOrNotes)}` : '';
   return request(`/api/payments/${id}/refund${q}`, { method: 'POST' });
+}
+
+export function listRefunds(from = '', to = '') {
+  const params = new URLSearchParams();
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  const q = params.toString();
+  return request(`/api/refunds${q ? `?${q}` : ''}`);
 }
 
 export function getRoleSummary() {
@@ -545,13 +560,101 @@ export function getParcelAttempts(parcelNo) {
   return request(`/api/deliveries/${encodeURIComponent(parcelNo)}/attempts`);
 }
 
-export function getCollectionReport(date = '') {
-  const q = date ? `?date=${encodeURIComponent(date)}` : '';
-  return request(`/api/deliveries/collection-report${q}`);
+export function getCollectionReport(date = '', dateBy = 'payment') {
+  const params = new URLSearchParams();
+  if (date) params.set('date', date);
+  if (dateBy) params.set('dateBy', dateBy);
+  const q = params.toString();
+  return request(`/api/deliveries/collection-report${q ? `?${q}` : ''}`);
 }
 
 export function recordDriverHandover(payload) {
   return request('/api/deliveries/handovers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function verifyDriverHandover(id, payload) {
+  return request(`/api/deliveries/handovers/${id}/verify`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listShopAccounts(search = '') {
+  const q = search && search.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+  return request(`/api/shop-accounts${q}`);
+}
+
+export function getShopStatement(shopId, shopName = '') {
+  const q = shopName ? `?shopName=${encodeURIComponent(shopName)}` : '';
+  return request(`/api/shop-accounts/${shopId || 0}/statement${q}`);
+}
+
+export function recordShopPayment(payload) {
+  return request('/api/shop-accounts/payments', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+
+export function getDailyAssignment(date = '') {
+  const q = date ? `?date=${encodeURIComponent(date)}` : '';
+  return request(`/api/assignments/daily${q}`);
+}
+
+export function assignDateToStaff(payload) {
+  return request('/api/assignments/daily', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function listFailedAndReturns(status = '') {
+  const q = status ? `?status=${encodeURIComponent(status)}` : '';
+  return request(`/api/returns${q}`);
+}
+
+export function requestParcelReturn(parcelNo, payload) {
+  return request(`/api/returns/${encodeURIComponent(parcelNo)}/request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function approveParcelReturn(parcelNo, payload = {}) {
+  return request(`/api/returns/${encodeURIComponent(parcelNo)}/approve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function rejectParcelReturn(parcelNo, payload) {
+  return request(`/api/returns/${encodeURIComponent(parcelNo)}/reject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function rescheduleParcel(parcelNo, payload) {
+  return request(`/api/returns/${encodeURIComponent(parcelNo)}/reschedule`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateReturnProgress(parcelNo, payload) {
+  return request(`/api/returns/${encodeURIComponent(parcelNo)}/progress`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),

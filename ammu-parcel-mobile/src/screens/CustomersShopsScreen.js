@@ -104,7 +104,7 @@ export default function CustomersShopsScreen({ user, onOpenReceipt }) {
       </View>
 
       {subTab === 'shops' ? (
-        <ShopsScreen />
+        <ShopsScreen user={user} />
       ) : (
         <View style={{ flex: 1 }}>
           <View style={styles.searchBarRow}>

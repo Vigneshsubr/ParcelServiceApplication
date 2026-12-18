@@ -41,6 +41,12 @@ public class AuditLog {
     @Column(name = "details", length = 400)
     private String details;
 
+    @Column(name = "previous_value", length = 500)
+    private String previousValue;
+
+    @Column(name = "new_value", length = 500)
+    private String newValue;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -114,5 +120,21 @@ public class AuditLog {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public String getPreviousValue() {
+        return previousValue;
+    }
+
+    public void setPreviousValue(String previousValue) {
+        this.previousValue = previousValue;
+    }
+
+    public String getNewValue() {
+        return newValue;
+    }
+
+    public void setNewValue(String newValue) {
+        this.newValue = newValue;
     }
 }

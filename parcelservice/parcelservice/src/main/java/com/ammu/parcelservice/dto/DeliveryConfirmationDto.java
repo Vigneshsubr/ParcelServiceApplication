@@ -24,7 +24,8 @@ public final class DeliveryConfirmationDto {
             BigDecimal collectedAmount,
             PaymentMode paymentMethod,
             String failureReason,
-            String notes
+            String notes,
+            String idempotencyKey
     ) {
     }
 
@@ -32,6 +33,13 @@ public final class DeliveryConfirmationDto {
             LocalDate date,
             Long driverId,
             BigDecimal amountHandover,
+            String notes,
+            String idempotencyKey
+    ) {
+    }
+
+    public record VerifyHandoverRequest(
+            String status,
             String notes
     ) {
     }
@@ -74,7 +82,12 @@ public final class DeliveryConfirmationDto {
             LocalDate scheduledDeliveryDate,
             String driverName,
             int attemptCount,
-            List<AttemptResponse> attempts
+            List<AttemptResponse> attempts,
+            String bookedBy,
+            Integer rescheduleCount,
+            String returnReason,
+            String returnRequestedBy,
+            String returnRejectionReason
     ) {
     }
 
@@ -89,7 +102,10 @@ public final class DeliveryConfirmationDto {
             BigDecimal expectedCollectionTotal,
             BigDecimal totalAmountCollected,
             BigDecimal outstandingAmount,
-            List<DailyDeliveryParcelItem> parcels
+            List<DailyDeliveryParcelItem> parcels,
+            Long assignedStaffUserId,
+            boolean assignedToCurrentUser,
+            String assignmentMessage
     ) {
     }
 
@@ -100,17 +116,25 @@ public final class DeliveryConfirmationDto {
             String driverName,
             LocalDate handoverDate,
             BigDecimal amountHandover,
+            String status,
             String notes,
             String recordedByName,
+            String verifiedByName,
+            LocalDateTime verifiedAt,
+            String verificationNotes,
             LocalDateTime handoverTimestamp
     ) {
     }
 
     public record CollectionReportResponse(
             LocalDate date,
+            String dateBy,
             Long driverId,
             String driverName,
             BigDecimal expectedCollection,
+            BigDecimal grossCollection,
+            BigDecimal refundAmount,
+            BigDecimal netCollection,
             BigDecimal actuallyCollected,
             BigDecimal outstandingCollection,
             BigDecimal cashCollection,
@@ -118,7 +142,11 @@ public final class DeliveryConfirmationDto {
             BigDecimal cardCollection,
             BigDecimal otherCollection,
             BigDecimal amountHandedOver,
+            BigDecimal verifiedHandedOver,
+            BigDecimal unverifiedHandedOver,
+            BigDecimal disputedHandedOver,
             BigDecimal driverRemainingBalance,
+            BigDecimal verifiedRemainingCash,
             List<HandoverResponse> handovers
     ) {
     }

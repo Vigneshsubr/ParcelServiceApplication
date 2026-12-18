@@ -51,6 +51,12 @@ public class PaymentTransaction {
     @Column(name = "collected_at", nullable = false)
     private LocalDateTime collectedAt;
 
+    @Column(name = "refunded_amount", precision = 10, scale = 2)
+    private BigDecimal refundedAmount = BigDecimal.ZERO;
+
+    @Column(name = "idempotency_key", length = 80, unique = true)
+    private String idempotencyKey;
+
     public Long getId() {
         return id;
     }
@@ -129,5 +135,21 @@ public class PaymentTransaction {
 
     public void setCollectedAt(LocalDateTime collectedAt) {
         this.collectedAt = collectedAt;
+    }
+
+    public BigDecimal getRefundedAmount() {
+        return refundedAmount != null ? refundedAmount : BigDecimal.ZERO;
+    }
+
+    public void setRefundedAmount(BigDecimal refundedAmount) {
+        this.refundedAmount = refundedAmount;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
     }
 }

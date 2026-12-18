@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Filter,
+  IndianRupee,
   Package,
   Pencil,
   Plus,
@@ -15,13 +16,18 @@ import {
 import {
   createShop,
   deleteShop,
+  getShopStatement,
+  listShopAccounts,
   listShops,
+  recordShopPayment,
   restoreShop,
   updateShop,
 } from '../api/parcelApi';
 import { CourierEmptyIllustration } from '../components/CourierIllustrations';
+import StatusBadge from '../components/StatusBadge';
 import SubmitTruckButton from '../components/SubmitTruckButton';
 import TruckLoader from '../components/TruckLoader';
+import { formatBookedDateTime } from '../utils/parcelReceipt';
 
 const AREA_OPTIONS = [
   'Ammapet',
@@ -52,12 +58,14 @@ const EMPTY_FORM = {
   address: '',
 };
 
-export default function ShopsPage() {
+export default function ShopsPage({ user }) {
+  const isAdmin = String(user?.role || '').toUpperCase() === 'ADMIN';
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [areaFilter, setAreaFilter] = useState('ALL');
   const [showInactive, setShowInactive] = useState(true);
   const [shops, setShops] = useState([]);
+  const [accountMap, setAccountMap] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -69,13 +77,30 @@ export default function ShopsPage() {
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState('');
 
+  // Shop ACCOUNT Ledger Statement & Payment Allocation modal (Admin)
+  const [statementOpen, setStatementOpen] = useState(false);
+  const [statementData, setStatementData] = useState(null);
+  const [selectedParcelNos, setSelectedParcelNos] = useState([]);
+  const [shopPayAmount, setShopPayAmount] = useState('');
+  const [shopPayMode, setShopPayMode] = useState('CASH');
+  const [shopPayNotes, setShopPayNotes] = useState('');
+  const [savingShopPay, setSavingShopPay] = useState(false);
+
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
-      listShops(search, { type: typeFilter, includeInactive: showInactive })
-        .then((rows) => {
+      Promise.all([
+        listShops(search, { type: typeFilter, includeInactive: showInactive }),
+        isAdmin ? listShopAccounts(search).catch(() => []) : Promise.resolve([]),
+      ])
+        .then(([rows, acctRows]) => {
           if (!active) return;
           setShops(rows);
+          const nextMap = {};
+          (acctRows || []).forEach((a) => {
+            nextMap[String(a.shopName || '').trim().toLowerCase()] = a;
+          });
+          setAccountMap(nextMap);
           setError('');
         })
         .catch((err) => {
@@ -90,7 +115,7 @@ export default function ShopsPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [search, typeFilter, showInactive, reloadTick]);
+  }, [search, typeFilter, showInactive, reloadTick, isAdmin]);
 
   const areaOptions = useMemo(() => {
     const set = new Set(shops.map((s) => (s.area || '').trim()).filter(Boolean));
@@ -112,6 +137,53 @@ export default function ShopsPage() {
   const hasActiveFilters = Boolean(
     search.trim() || typeFilter || areaFilter !== 'ALL' || !showInactive
   );
+
+  async function openShopStatement(shop) {
+    setError('');
+    try {
+      const data = await getShopStatement(shop.id, shop.name);
+      setStatementData(data);
+      const unpaid = (data.accountParcels || []).filter((p) => Number(p.outstandingAmount || 0) > 0);
+      setSelectedParcelNos([]);
+      setShopPayAmount(
+        unpaid.length > 0 ? String(Number(data.summary?.outstandingBalance || 0).toFixed(2)) : ''
+      );
+      setShopPayMode('CASH');
+      setShopPayNotes('');
+      setStatementOpen(true);
+    } catch (err) {
+      setError(err.message || 'Failed to load shop statement.');
+    }
+  }
+
+  async function handleRecordShopPayment(e) {
+    e.preventDefault();
+    if (!statementData?.summary) return;
+    setSavingShopPay(true);
+    setError('');
+    try {
+      const updated = await recordShopPayment({
+        shopId: statementData.summary.shopId || null,
+        shopName: statementData.summary.shopName,
+        amount: Number(shopPayAmount),
+        paymentMode: shopPayMode,
+        parcelNos: selectedParcelNos.length > 0 ? selectedParcelNos : null,
+        notes: shopPayNotes.trim() || null,
+        idempotencyKey: `SHP-${statementData.summary.shopName}-${Date.now()}`,
+      });
+      setStatementData(updated);
+      setSelectedParcelNos([]);
+      const rem = Number(updated.summary?.outstandingBalance || 0);
+      setShopPayAmount(rem > 0 ? String(rem.toFixed(2)) : '');
+      setShopPayNotes('');
+      setNotice(`Recorded ₹${Number(shopPayAmount).toFixed(2)} shop payment for ${statementData.summary.shopName}.`);
+      setReloadTick((t) => t + 1);
+    } catch (err) {
+      setError(err.message || 'Failed to record shop payment.');
+    } finally {
+      setSavingShopPay(false);
+    }
+  }
 
   function openAddModal() {
     setEditingShop(null);
@@ -391,6 +463,7 @@ export default function ShopsPage() {
                 <th>Area</th>
                 <th>Address</th>
                 <th>Parcels</th>
+                {isAdmin && <th>Account Due</th>}
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
@@ -398,14 +471,17 @@ export default function ShopsPage() {
             <tbody>
               {visibleShops.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: '20px' }}>
+                  <td colSpan={isAdmin ? 9 : 8} style={{ padding: '20px' }}>
                     {loading ? 'Loading shops...' : (
                       <CourierEmptyIllustration title="No shops found" subtitle="Add a new shop or adjust your search, type, or area filter." />
                     )}
                   </td>
                 </tr>
               ) : (
-                visibleShops.map((shop) => (
+                visibleShops.map((shop) => {
+                  const acct = accountMap[String(shop.name || '').trim().toLowerCase()];
+                  const due = Number(acct?.outstandingBalance || 0);
+                  return (
                   <tr key={shop.id} style={{ opacity: shop.active ? 1 : 0.65 }}>
                     <td style={{ fontWeight: 700 }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
@@ -422,6 +498,13 @@ export default function ShopsPage() {
                     <td>{shop.area || '—'}</td>
                     <td>{shop.address || '—'}</td>
                     <td className="tabular">{shop.parcelCount}</td>
+                    {isAdmin && (
+                      <td className="tabular">
+                        <strong style={{ color: due > 0 ? '#EA580C' : '#15803D' }}>
+                          ₹{due.toFixed(2)}
+                        </strong>
+                      </td>
+                    )}
                     <td>
                       <span className={`badge ${shop.active ? 'badge-DELIVERED' : 'badge-RETURNED'}`}>
                         {shop.active ? 'ACTIVE' : 'INACTIVE'}
@@ -429,6 +512,16 @@ export default function ShopsPage() {
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm delivery-act-btn"
+                            onClick={() => openShopStatement(shop)}
+                          >
+                            <IndianRupee size={12} />
+                            Ledger
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn btn-secondary btn-sm delivery-act-btn"
@@ -460,7 +553,8 @@ export default function ShopsPage() {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -568,6 +662,158 @@ export default function ShopsPage() {
                 </SubmitTruckButton>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {statementOpen && statementData && (
+        <div className="modal-backdrop" onClick={() => setStatementOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: '680px', width: '95vw', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--navy-primary)' }}>
+                  Shop ACCOUNT Ledger — {statementData.summary?.shopName}
+                </h2>
+                <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                  Total Bookings: {statementData.summary?.totalBookings} • ACCOUNT Parcels: {statementData.summary?.accountParcelCount}
+                </div>
+              </div>
+              <button type="button" className="btn btn-xs btn-outline" onClick={() => setStatementOpen(false)}>
+                <X size={14} />
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginBottom: '14px' }}>
+              <div className="kpi-card">
+                <div className="kpi-label">Total ACCOUNT Billed</div>
+                <div className="kpi-value tabular" style={{ fontSize: '17px' }}>₹{Number(statementData.summary?.totalAccountAmount || 0).toFixed(2)}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Paid by Shop</div>
+                <div className="kpi-value tabular" style={{ fontSize: '17px', color: '#15803D' }}>₹{Number(statementData.summary?.totalPaidAmount || 0).toFixed(2)}</div>
+              </div>
+              <div className="kpi-card" style={{ background: 'var(--orange-light)', borderColor: '#F97316' }}>
+                <div className="kpi-label">Shop Outstanding</div>
+                <div className="kpi-value tabular" style={{ fontSize: '17px', color: '#B44B00' }}>₹{Number(statementData.summary?.outstandingBalance || 0).toFixed(2)}</div>
+              </div>
+            </div>
+
+            {Number(statementData.summary?.outstandingBalance || 0) > 0 && (
+              <form onSubmit={handleRecordShopPayment} style={{ background: '#F8FAFC', border: '1px solid var(--border)', borderRadius: '10px', padding: '12px', marginBottom: '14px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <strong style={{ width: '100%', fontSize: '12.5px' }}>
+                  Collect Shop ACCOUNT Payment ({selectedParcelNos.length > 0 ? `${selectedParcelNos.length} selected parcel(s)` : 'FIFO all unpaid ACCOUNT parcels'})
+                </strong>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  max={statementData.summary?.outstandingBalance}
+                  className="input tabular"
+                  style={{ width: '140px' }}
+                  placeholder="Amount ₹"
+                  value={shopPayAmount}
+                  onChange={(e) => setShopPayAmount(e.target.value)}
+                  required
+                />
+                <select className="input" style={{ width: '130px' }} value={shopPayMode} onChange={(e) => setShopPayMode(e.target.value)}>
+                  <option value="CASH">Cash</option>
+                  <option value="UPI">UPI</option>
+                  <option value="CARD">Card</option>
+                  <option value="BANK_TRANSFER">Bank Transfer</option>
+                </select>
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: '140px' }}
+                  placeholder="Receipt notes (optional)"
+                  value={shopPayNotes}
+                  onChange={(e) => setShopPayNotes(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={savingShopPay}>
+                  {savingShopPay ? 'Allocating...' : 'Record Payment'}
+                </button>
+              </form>
+            )}
+
+            <h3 style={{ fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>ACCOUNT Parcels ({(statementData.accountParcels || []).length})</h3>
+            <div className="table-wrap" style={{ maxHeight: '200px', marginBottom: '14px' }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Select</th>
+                    <th>Parcel</th>
+                    <th>Amount</th>
+                    <th>Paid</th>
+                    <th>Balance</th>
+                    <th>Collection</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(statementData.accountParcels || []).length === 0 ? (
+                    <tr><td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '12px' }}>No ACCOUNT parcels for this shop.</td></tr>
+                  ) : (
+                    statementData.accountParcels.map((ap) => {
+                      const unpaid = Number(ap.outstandingAmount || 0) > 0;
+                      const checked = selectedParcelNos.includes(ap.parcelNo);
+                      return (
+                        <tr key={ap.parcelNo}>
+                          <td>
+                            {unpaid && (
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  setSelectedParcelNos((prev) =>
+                                    e.target.checked ? [...prev, ap.parcelNo] : prev.filter((x) => x !== ap.parcelNo)
+                                  );
+                                }}
+                              />
+                            )}
+                          </td>
+                          <td><strong>{ap.parcelNo}</strong> <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>({ap.area})</span></td>
+                          <td className="tabular">₹{Number(ap.amount || 0).toFixed(2)}</td>
+                          <td className="tabular">₹{Number(ap.paidAmount || 0).toFixed(2)}</td>
+                          <td className="tabular" style={{ color: unpaid ? '#EA580C' : '#15803D', fontWeight: 700 }}>
+                            ₹{Number(ap.outstandingAmount || 0).toFixed(2)}
+                          </td>
+                          <td><StatusBadge status={ap.collectionStatus} /></td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <h3 style={{ fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>Shop Payment History ({(statementData.payments || []).length})</h3>
+            <div className="table-wrap" style={{ maxHeight: '160px' }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Ref</th>
+                    <th>Amount</th>
+                    <th>Mode</th>
+                    <th>Allocated Parcels</th>
+                    <th>Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(statementData.payments || []).length === 0 ? (
+                    <tr><td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '12px' }}>No shop payments recorded yet.</td></tr>
+                  ) : (
+                    statementData.payments.map((sp) => (
+                      <tr key={sp.id}>
+                        <td><strong>{sp.paymentRef}</strong></td>
+                        <td className="tabular">₹{Number(sp.amount || 0).toFixed(2)}</td>
+                        <td>{sp.paymentMode}</td>
+                        <td style={{ fontSize: '11px' }}>
+                          {(sp.allocations || []).map((a) => `${a.parcelNo}:₹${Number(a.allocatedAmount).toFixed(0)}`).join(', ') || '—'}
+                        </td>
+                        <td style={{ fontSize: '11px' }}>{formatBookedDateTime(sp.paidAt)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

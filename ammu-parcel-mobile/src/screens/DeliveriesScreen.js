@@ -12,26 +12,25 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  assignDeliveryBoy,
   cancelParcel,
+  confirmParcelDelivery,
   listParcels,
-  listStaff,
   updateParcelStatus,
 } from '../api/parcelApi';
 import { TruckLoader } from '../components/CourierTruckBadge';
 import StatusBadge from '../components/StatusBadge';
-import { AREA_OPTIONS, CARD_BASE, COLORS, RADII, STAFF_OPTIONS } from '../theme/theme';
+import { AREA_OPTIONS, CARD_BASE, COLORS, RADII } from '../theme/theme';
 import { formatBookedDateTime } from '../utils/parcelReceipt';
+
+const FAILURE_REASONS = ['Customer Unavailable', 'Customer Refused', 'Wrong Address', 'Other'];
 
 const STATUS_TABS = [
   { id: '', label: 'All' },
   { id: 'BOOKED', label: 'Booked' },
-  { id: 'PICKED_UP', label: 'Picked' },
-  { id: 'IN_TRANSIT', label: 'Transit' },
-  { id: 'OUT', label: 'Out' },
+  { id: 'FAILED', label: 'Failed' },
   { id: 'DELIVERED', label: 'Delivered' },
-  { id: 'RETURNED', label: 'Returned' },
-  { id: 'CANCELLED', label: 'Cancelled' },
+  { id: 'RETURN_REQUESTED', label: 'Return Req' },
+  { id: 'RETURN_APPROVED', label: 'Return Approved' },
 ];
 
 export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onNavigate }) {
@@ -41,39 +40,29 @@ export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onN
   const [area, setArea] = useState('');
   const [status, setStatus] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('ALL');
-  const [assignedToMe, setAssignedToMe] = useState(isStaff);
-  const [staffNames, setStaffNames] = useState(STAFF_OPTIONS);
   const [parcels, setParcels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const [staffModalParcel, setStaffModalParcel] = useState(null);
   const [topayParcel, setTopayParcel] = useState(null);
+  const [failTarget, setFailTarget] = useState(null);
+  const [failReason, setFailReason] = useState('Customer Unavailable');
+  const [failNotes, setFailNotes] = useState('');
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
 
-  useEffect(() => {
-    listStaff(false)
-      .then((rows) => {
-        if (Array.isArray(rows) && rows.length > 0) {
-          setStaffNames(Array.from(new Set([...rows.map((r) => r.name), ...STAFF_OPTIONS])));
-        }
-      })
-      .catch(() => {});
-  }, []);
-
   const loadDeliveries = useCallback(() => {
     setLoading(true);
-    listParcels({ area, assignedToMe })
+    listParcels({ area, assignedToMe: isStaff })
       .then((rows) => {
-        setParcels(rows);
+        setParcels(rows || []);
         setError('');
       })
-      .catch((err) => setError(err.message || 'Failed to load deliveries.'))
+      .catch((err) => setError(err.message || 'Failed to load delivery list.'))
       .finally(() => setLoading(false));
-  }, [area, assignedToMe]);
+  }, [area, isStaff]);
 
   useEffect(() => {
     loadDeliveries();
@@ -83,12 +72,10 @@ export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onN
     const map = {
       '': parcels.length,
       BOOKED: 0,
-      PICKED_UP: 0,
-      IN_TRANSIT: 0,
-      OUT: 0,
+      FAILED: 0,
       DELIVERED: 0,
-      RETURNED: 0,
-      CANCELLED: 0,
+      RETURN_REQUESTED: 0,
+      RETURN_APPROVED: 0,
     };
     parcels.forEach((p) => {
       if (map[p.status] !== undefined) map[p.status] += 1;
@@ -106,45 +93,11 @@ export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onN
         p.parcelNo.toLowerCase().includes(q) ||
         (p.shopName || '').toLowerCase().includes(q) ||
         (p.area || '').toLowerCase().includes(q) ||
-        (p.deliveryBoy || '').toLowerCase().includes(q)
+        (p.bookedBy || '').toLowerCase().includes(q) ||
+        (p.assignedStaff || p.deliveryBoy || '').toLowerCase().includes(q)
       );
     });
   }, [parcels, search, status, paymentFilter]);
-
-  async function handleAssignStaff(parcelNo, staff) {
-    setStaffModalParcel(null);
-    setBusyId(parcelNo);
-    setError('');
-    setNotice('');
-    try {
-      const updated = await assignDeliveryBoy(parcelNo, staff);
-      setParcels((prev) => prev.map((p) => (p.parcelNo === parcelNo ? updated : p)));
-      setNotice(`Assigned ${staff} to ${parcelNo}.`);
-    } catch (err) {
-      setError(err.message || 'Failed to assign staff.');
-    } finally {
-      setBusyId('');
-    }
-  }
-
-  async function handleMarkOut(parcel) {
-    if (!parcel.deliveryBoy) {
-      setError(`Assign a delivery staff to ${parcel.parcelNo} before marking Out.`);
-      return;
-    }
-    setBusyId(parcel.parcelNo);
-    setError('');
-    setNotice('');
-    try {
-      const updated = await updateParcelStatus(parcel.parcelNo, 'OUT');
-      setParcels((prev) => prev.map((p) => (p.parcelNo === parcel.parcelNo ? updated : p)));
-      setNotice(`${parcel.parcelNo} is now OUT for delivery.`);
-    } catch (err) {
-      setError(err.message || 'Failed to update status.');
-    } finally {
-      setBusyId('');
-    }
-  }
 
   async function handleMarkDelivered(parcel, paymentMode = null) {
     if (parcel.paymentType === 'TOPAY' && !parcel.paymentMode && !paymentMode) {
@@ -155,7 +108,11 @@ export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onN
     setError('');
     setNotice('');
     try {
-      const updated = await updateParcelStatus(parcel.parcelNo, 'DELIVERED', paymentMode);
+      const updated = await updateParcelStatus(
+        parcel.parcelNo,
+        'DELIVERED',
+        parcel.paymentType === 'ACCOUNT' ? null : paymentMode
+      );
       setParcels((prev) => prev.map((p) => (p.parcelNo === parcel.parcelNo ? updated : p)));
       setTopayParcel(null);
       setNotice(`${parcel.parcelNo} marked DELIVERED.`);
@@ -166,16 +123,25 @@ export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onN
     }
   }
 
-  async function handleStepTransition(parcel, nextStatus) {
-    setBusyId(parcel.parcelNo);
+  async function confirmFailParcel() {
+    if (!failTarget) return;
+    const pNo = failTarget.parcelNo;
+    setFailTarget(null);
+    setBusyId(pNo);
     setError('');
     setNotice('');
     try {
-      const updated = await updateParcelStatus(parcel.parcelNo, nextStatus);
-      setParcels((prev) => prev.map((p) => (p.parcelNo === parcel.parcelNo ? updated : p)));
-      setNotice(`${parcel.parcelNo} moved to ${nextStatus.replace(/_/g, ' ')}.`);
+      await confirmParcelDelivery(pNo, {
+        status: 'FAILED',
+        failureReason: failReason,
+        notes: failNotes.trim() || null,
+        idempotencyKey: `MOB-DL-FAIL-${pNo}-${Date.now()}`,
+      });
+      setFailNotes('');
+      setNotice(`${pNo} marked FAILED (${failReason}).`);
+      loadDeliveries();
     } catch (err) {
-      setError(err.message || 'Failed to update status.');
+      setError(err.message || 'Failed to mark delivery failed.');
     } finally {
       setBusyId('');
     }
@@ -197,21 +163,6 @@ export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onN
       setNotice(`${targetNo} cancelled.`);
     } catch (err) {
       setError(err.message || 'Cancellation failed.');
-    } finally {
-      setBusyId('');
-    }
-  }
-
-  async function handleMarkReturned(parcel) {
-    setBusyId(parcel.parcelNo);
-    setError('');
-    setNotice('');
-    try {
-      const updated = await updateParcelStatus(parcel.parcelNo, 'RETURNED');
-      setParcels((prev) => prev.map((p) => (p.parcelNo === parcel.parcelNo ? updated : p)));
-      setNotice(`${parcel.parcelNo} marked RETURNED.`);
-    } catch (err) {
-      setError(err.message || 'Failed to mark returned.');
     } finally {
       setBusyId('');
     }
@@ -273,16 +224,6 @@ export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onN
         </ScrollView>
 
         <View style={{ flexDirection: 'row', gap: 6, marginTop: 7, flexWrap: 'wrap' }}>
-          {isStaff && (
-            <TouchableOpacity
-              style={[styles.miniChip, assignedToMe && styles.miniChipActive]}
-              onPress={() => setAssignedToMe((v) => !v)}
-            >
-              <Text style={[styles.miniChipTxt, assignedToMe && styles.miniChipTxtActive]}>
-                {assignedToMe ? '✓ My Assigned' : 'My Assigned'}
-              </Text>
-            </TouchableOpacity>
-          )}
           {['ALL', 'PAID', 'TOPAY', 'ACCOUNT'].map((pt) => (
             <TouchableOpacity
               key={pt}
@@ -324,9 +265,28 @@ export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onN
         refreshControl={
           <RefreshControl refreshing={loading} onRefresh={loadDeliveries} colors={[COLORS.orangePrimary]} />
         }
+        ListEmptyComponent={
+          !loading ? (
+            <View style={[styles.card, { alignItems: 'center', paddingVertical: 24 }]}>
+              <Text style={{ fontWeight: '700', color: COLORS.navyPrimary, fontSize: 14 }}>
+                {isStaff ? 'No deliveries assigned to you' : 'No deliveries found'}
+              </Text>
+              <Text style={{ color: COLORS.textSecondary, fontSize: 12, marginTop: 4, textAlign: 'center' }}>
+                {isStaff
+                  ? 'Ask Admin to assign a delivery date in Daily Staff Assignment.'
+                  : 'Try adjusting your filters.'}
+              </Text>
+            </View>
+          ) : null
+        }
         renderItem={({ item: p }) => {
-          const isTerminal =
-            p.status === 'DELIVERED' || p.status === 'RETURNED' || p.status === 'CANCELLED';
+          const isDeliverable =
+            p.status === 'BOOKED' ||
+            p.status === 'FAILED' ||
+            p.status === 'RETURN_REJECTED' ||
+            p.status === 'PICKED_UP' ||
+            p.status === 'IN_TRANSIT' ||
+            p.status === 'OUT';
           const isBusy = busyId === p.parcelNo;
           return (
             <View style={styles.card}>
@@ -357,70 +317,13 @@ export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onN
               </Text>
 
               <View style={styles.cardFoot}>
-                {isTerminal ? (
-                  <Text style={styles.staffFinal}>Staff: {p.deliveryBoy || '—'}</Text>
-                ) : (
-                  <TouchableOpacity
-                    style={styles.staffBtn}
-                    disabled={isBusy}
-                    onPress={() => setStaffModalParcel(p)}
-                  >
-                    <Ionicons name="person-outline" size={13} color={COLORS.navyPrimary} />
-                    <Text style={styles.staffBtnTxt}>{p.deliveryBoy || 'Assign staff...'}</Text>
-                    <Ionicons name="chevron-down" size={12} color={COLORS.textSecondary} />
-                  </TouchableOpacity>
-                )}
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.metaTxt}>Booked By: <Text style={{ fontWeight: '700' }}>{p.bookedBy || p.broughtBy || '—'}</Text></Text>
+                  <Text style={styles.staffFinal}>Assigned: {p.assignedStaff || p.deliveryBoy || 'Unassigned'}</Text>
+                </View>
 
                 <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-                  {p.status === 'BOOKED' ? (
-                    <>
-                      <TouchableOpacity
-                        style={styles.recBtn}
-                        disabled={isBusy}
-                        onPress={() => handleStepTransition(p, 'PICKED_UP')}
-                      >
-                        <Text style={styles.recBtnTxt}>Pick Up</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={styles.outBtn}
-                        disabled={isBusy}
-                        onPress={() => handleMarkOut(p)}
-                      >
-                        <Text style={styles.outBtnTxt}>{isBusy ? '...' : 'Out'}</Text>
-                      </TouchableOpacity>
-                      {isAdmin && (
-                        <TouchableOpacity
-                          style={styles.retBtn}
-                          disabled={isBusy}
-                          onPress={() => {
-                            setCancelReason('');
-                            setCancelTarget(p);
-                          }}
-                        >
-                          <Text style={styles.actBtnTxt}>Cancel</Text>
-                        </TouchableOpacity>
-                      )}
-                    </>
-                  ) : p.status === 'PICKED_UP' || p.status === 'IN_TRANSIT' ? (
-                    <>
-                      {p.status === 'PICKED_UP' && (
-                        <TouchableOpacity
-                          style={styles.recBtn}
-                          disabled={isBusy}
-                          onPress={() => handleStepTransition(p, 'IN_TRANSIT')}
-                        >
-                          <Text style={styles.recBtnTxt}>Transit</Text>
-                        </TouchableOpacity>
-                      )}
-                      <TouchableOpacity
-                        style={styles.outBtn}
-                        disabled={isBusy}
-                        onPress={() => handleMarkOut(p)}
-                      >
-                        <Text style={styles.outBtnTxt}>{isBusy ? '...' : 'Out'}</Text>
-                      </TouchableOpacity>
-                    </>
-                  ) : p.status === 'OUT' ? (
+                  {isDeliverable ? (
                     <>
                       <TouchableOpacity
                         style={styles.delBtn}
@@ -432,10 +335,26 @@ export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onN
                       <TouchableOpacity
                         style={styles.retBtn}
                         disabled={isBusy}
-                        onPress={() => handleMarkReturned(p)}
+                        onPress={() => {
+                          setFailReason('Customer Unavailable');
+                          setFailNotes('');
+                          setFailTarget(p);
+                        }}
                       >
-                        <Text style={styles.actBtnTxt}>Returned</Text>
+                        <Text style={styles.actBtnTxt}>Failed</Text>
                       </TouchableOpacity>
+                      {isAdmin && (
+                        <TouchableOpacity
+                          style={styles.recBtn}
+                          disabled={isBusy}
+                          onPress={() => {
+                            setCancelReason('');
+                            setCancelTarget(p);
+                          }}
+                        >
+                          <Text style={styles.recBtnTxt}>Cancel</Text>
+                        </TouchableOpacity>
+                      )}
                     </>
                   ) : (
                     <TouchableOpacity style={styles.recBtn} onPress={() => onOpenReceipt(p.parcelNo)}>
@@ -449,34 +368,51 @@ export default function DeliveriesScreen({ user, onOpenReceipt, onTrackCode, onN
         }}
       />
 
-      {/* Staff Picker Modal */}
+      {/* Fail Delivery Modal */}
       <Modal
-        visible={Boolean(staffModalParcel)}
+        visible={Boolean(failTarget)}
         transparent
         animationType="fade"
-        onRequestClose={() => setStaffModalParcel(null)}
+        onRequestClose={() => setFailTarget(null)}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>
-              Assign Staff ({staffModalParcel?.parcelNo})
-            </Text>
-            {staffNames.map((name) => (
-              <TouchableOpacity
-                key={name}
-                style={styles.staffPickRow}
-                onPress={() => handleAssignStaff(staffModalParcel.parcelNo, name)}
-              >
-                <Ionicons name="person-circle-outline" size={18} color={COLORS.orangePrimary} />
-                <Text style={styles.staffPickName}>{name}</Text>
-                {staffModalParcel?.deliveryBoy === name ? (
-                  <Ionicons name="checkmark" size={17} color={COLORS.success} />
-                ) : null}
+            <Text style={styles.modalTitle}>Mark Failed ({failTarget?.parcelNo})</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+              {FAILURE_REASONS.map((r) => (
+                <TouchableOpacity
+                  key={r}
+                  style={[styles.chip, failReason === r && styles.chipActive]}
+                  onPress={() => setFailReason(r)}
+                >
+                  <Text style={[styles.chipTxt, failReason === r && styles.chipTxtActive]}>{r}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput
+              style={{
+                borderWidth: 1,
+                borderColor: COLORS.outlineVariant,
+                borderRadius: 10,
+                padding: 10,
+                marginBottom: 12,
+                color: COLORS.onSurface,
+              }}
+              placeholder="Optional note"
+              value={failNotes}
+              onChangeText={setFailNotes}
+            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => setFailTarget(null)}>
+                <Text style={styles.cancelTxt}>Cancel</Text>
               </TouchableOpacity>
-            ))}
-            <TouchableOpacity style={styles.cancelBtn} onPress={() => setStaffModalParcel(null)}>
-              <Text style={styles.cancelTxt}>Cancel</Text>
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.payModeBtn, { backgroundColor: COLORS.error }]}
+                onPress={confirmFailParcel}
+              >
+                <Text style={styles.actBtnTxt}>Confirm Failed</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>

@@ -20,6 +20,8 @@ import {
   getCollectionReport,
   getDailyDeliveries,
   recordDriverHandover,
+  requestParcelReturn,
+  verifyDriverHandover,
 } from '../api/parcelApi';
 import StatusBadge from '../components/StatusBadge';
 import TruckLoader from '../components/TruckLoader';
@@ -47,11 +49,13 @@ const PAYMENT_METHODS = [
   { id: 'CARD', label: 'Card' },
 ];
 
-export default function DeliveryConfirmationPage({ onOpenReceipt }) {
+export default function DeliveryConfirmationPage({ user, onOpenReceipt }) {
+  const isAdmin = String(user?.role || '').toUpperCase() === 'ADMIN';
   const today = isoOffset(0);
   const yesterday = isoOffset(-1);
 
   const [selectedDate, setSelectedDate] = useState(today);
+  const [dateBy, setDateBy] = useState('payment'); // 'payment' | 'delivery'
   const [viewMode, setViewMode] = useState('deliveries'); // 'deliveries' | 'report'
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
@@ -80,12 +84,12 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
   const [handoverNotes, setHandoverNotes] = useState('');
   const [savingHandover, setSavingHandover] = useState(false);
 
-  async function refreshAll(targetDate = selectedDate) {
+  async function refreshAll(targetDate = selectedDate, targetDateBy = dateBy) {
     setLoading(true);
     try {
       const [daily, report] = await Promise.all([
         getDailyDeliveries(targetDate),
-        getCollectionReport(targetDate),
+        getCollectionReport(targetDate, targetDateBy),
       ]);
       setDailyData(daily);
       setCollectionReport(report);
@@ -99,7 +103,7 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getDailyDeliveries(selectedDate), getCollectionReport(selectedDate)])
+    Promise.all([getDailyDeliveries(selectedDate), getCollectionReport(selectedDate, dateBy)])
       .then(([daily, report]) => {
         if (!active) return;
         setDailyData(daily);
@@ -115,7 +119,7 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
     return () => {
       active = false;
     };
-  }, [selectedDate]);
+  }, [selectedDate, dateBy]);
 
   const filteredParcels = useMemo(() => {
     const list = dailyData?.parcels || [];
@@ -144,7 +148,7 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
   function openParcelModal(item) {
     setActiveParcel(item);
     setOutcome('DELIVERED');
-    const rem = Number(item.outstandingAmount || 0);
+    const rem = item.paymentType === 'ACCOUNT' ? 0 : Number(item.outstandingAmount || 0);
     setCollectedInput(rem > 0 ? String(rem.toFixed(2)) : '0');
     setPaymentMethod(item.paymentMethod || 'CASH');
     setFailureReason('Customer Unavailable');
@@ -178,30 +182,33 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
     setSubmitting(true);
     setError('');
     try {
+      const effectiveCollected = activeParcel.paymentType === 'ACCOUNT' ? 0 : parsedCollected;
       const payload =
         outcome === 'DELIVERED'
           ? {
               status: 'DELIVERED',
               deliveryDate: selectedDate,
-              collectedAmount: parsedCollected,
-              paymentMethod: parsedCollected > 0 ? paymentMethod : null,
+              collectedAmount: effectiveCollected,
+              paymentMethod: effectiveCollected > 0 ? paymentMethod : null,
               notes: notes.trim() || null,
+              idempotencyKey: `DEL-${activeParcel.parcelNo}-${Date.now()}`,
             }
           : {
               status: 'FAILED',
               deliveryDate: selectedDate,
               failureReason,
               notes: notes.trim() || null,
+              idempotencyKey: `FAIL-${activeParcel.parcelNo}-${Date.now()}`,
             };
 
       const updated = await confirmParcelDelivery(activeParcel.parcelNo, payload);
       setNotice(
         outcome === 'DELIVERED'
           ? `${updated.parcelNo} confirmed DELIVERED (${updated.collectionStatus.replace(/_/g, ' ')}).`
-          : `${updated.parcelNo} marked FAILED (${failureReason}) and kept in pending records.`
+          : `${updated.parcelNo} marked FAILED (${failureReason}) and rescheduled to next day.`
       );
       setActiveParcel(null);
-      await refreshAll(selectedDate);
+      await refreshAll(selectedDate, dateBy);
     } catch (err) {
       setError(err.message || 'Failed to save confirmation.');
     } finally {
@@ -219,10 +226,11 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
         amount: Number(extraAmount),
         paymentMode: extraMode,
         notes: 'Balance collected after delivery',
+        idempotencyKey: `DELCOL-${activeParcel.parcelNo}-${Date.now()}`,
       });
       setNotice(`Collected ₹${Number(extraAmount).toFixed(2)} for ${activeParcel.parcelNo}.`);
       setActiveParcel(null);
-      await refreshAll(selectedDate);
+      await refreshAll(selectedDate, dateBy);
     } catch (err) {
       setError(err.message || 'Failed to collect balance.');
     } finally {
@@ -244,15 +252,28 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
         driverId: collectionReport?.driverId || dailyData?.driverId,
         amountHandover: Number(handoverAmount),
         notes: handoverNotes.trim() || null,
+        idempotencyKey: `HND-${selectedDate}-${Date.now()}`,
       });
       setCollectionReport(updatedReport);
       setHandoverAmount('');
       setHandoverNotes('');
-      setNotice('Driver cash handover recorded and balance updated.');
+      setNotice('Driver cash handover recorded (awaiting Admin verification).');
     } catch (err) {
       setError(err.message || 'Failed to record handover.');
     } finally {
       setSavingHandover(false);
+    }
+  }
+
+  async function handleVerifyHandover(id, status) {
+    setError('');
+    setNotice('');
+    try {
+      await verifyDriverHandover(id, { status, notes: `Marked ${status} by ${user?.fullName || 'Admin'}` });
+      await refreshAll(selectedDate, dateBy);
+      setNotice(`Handover marked ${status}.`);
+    } catch (err) {
+      setError(err.message || 'Failed to update handover status.');
     }
   }
 
@@ -324,6 +345,12 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
           Assigned Driver: <strong style={{ color: 'var(--navy-primary)' }}>{dailyData?.driverName || 'Ravi'}</strong>
         </div>
       </div>
+
+      {dailyData?.assignmentMessage && (
+        <div className="alert alert-error" role="status">
+          <span>{dailyData.assignmentMessage}</span>
+        </div>
+      )}
 
       {error && (
         <div className="alert alert-error" role="alert">
@@ -436,6 +463,9 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
                           <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
                             {item.trackingNumber} • {item.boxCount} Box(es)
                           </div>
+                          <div style={{ fontSize: '10.5px', color: 'var(--text-secondary)' }}>
+                            Booked By: <strong>{item.bookedBy || '—'}</strong> • Staff: <strong>{item.driverName}</strong>
+                          </div>
                         </td>
                         <td>
                           <strong>{item.customerName}</strong>
@@ -478,7 +508,7 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
                           )}
                         </td>
                         <td>
-                          <div style={{ display: 'flex', gap: '6px' }}>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                             <button
                               type="button"
                               className={`btn btn-xs ${item.deliveryStatus === 'DELIVERED' ? 'btn-outline' : 'btn-primary'}`}
@@ -486,6 +516,25 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
                             >
                               {item.deliveryStatus === 'DELIVERED' ? 'Details' : 'Confirm'}
                             </button>
+                            {(item.deliveryStatus === 'FAILED' || item.deliveryStatus === 'RETURN_REJECTED') && (
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-xs"
+                                onClick={async () => {
+                                  const reason = window.prompt(`Return reason for ${item.parcelNo}:`, item.failureReason || 'Customer Unavailable');
+                                  if (!reason || !reason.trim()) return;
+                                  try {
+                                    await requestParcelReturn(item.parcelNo, { reason: reason.trim() });
+                                    setNotice(`Return requested for ${item.parcelNo}. Waiting for Admin approval.`);
+                                    await refreshAll(selectedDate, dateBy);
+                                  } catch (err) {
+                                    setError(err.message || 'Return request failed.');
+                                  }
+                                }}
+                              >
+                                Request Return
+                              </button>
+                            )}
                             {onOpenReceipt && (
                               <button type="button" className="btn btn-outline btn-xs" onClick={() => onOpenReceipt(item.parcelNo)}>
                                 Receipt
@@ -507,15 +556,41 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
           {/* Collection Breakdown Card */}
           <div className="card" style={{ padding: '18px' }}>
-            <h2 className="card-title" style={{ marginBottom: '12px' }}>Collection Breakdown ({collectionReport.date})</h2>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '8px', flexWrap: 'wrap' }}>
+              <h2 className="card-title" style={{ margin: 0 }}>Collection Reconciliation ({collectionReport.date})</h2>
+              <div className="seg-group" style={{ width: 'auto' }}>
+                <button
+                  type="button"
+                  className={`seg-btn ${dateBy === 'payment' ? 'active' : ''}`}
+                  onClick={() => setDateBy('payment')}
+                >
+                  By Payment Date
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${dateBy === 'delivery' ? 'active' : ''}`}
+                  onClick={() => setDateBy('delivery')}
+                >
+                  By Delivery Queue
+                </button>
+              </div>
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px' }}>
               <div className="kpi-card">
                 <div className="kpi-label">Expected Collection</div>
                 <div className="kpi-value tabular" style={{ fontSize: '18px' }}>₹{Number(collectionReport.expectedCollection || 0).toFixed(2)}</div>
               </div>
               <div className="kpi-card">
-                <div className="kpi-label">Actually Collected</div>
-                <div className="kpi-value tabular" style={{ fontSize: '18px', color: '#15803D' }}>₹{Number(collectionReport.actuallyCollected || 0).toFixed(2)}</div>
+                <div className="kpi-label">Gross Collected</div>
+                <div className="kpi-value tabular" style={{ fontSize: '18px' }}>₹{Number(collectionReport.grossCollection ?? collectionReport.actuallyCollected ?? 0).toFixed(2)}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Refunds Deducted</div>
+                <div className="kpi-value tabular" style={{ fontSize: '18px', color: '#B91C1C' }}>-₹{Number(collectionReport.refundAmount || 0).toFixed(2)}</div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-label">Net Collected</div>
+                <div className="kpi-value tabular" style={{ fontSize: '18px', color: '#15803D' }}>₹{Number(collectionReport.netCollection ?? collectionReport.actuallyCollected ?? 0).toFixed(2)}</div>
               </div>
               <div className="kpi-card">
                 <div className="kpi-label">Outstanding Collection</div>
@@ -530,15 +605,19 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
                 <div className="kpi-value tabular" style={{ fontSize: '18px' }}>₹{Number(collectionReport.upiCollection || 0).toFixed(2)}</div>
               </div>
               <div className="kpi-card">
-                <div className="kpi-label">Card Collection</div>
-                <div className="kpi-value tabular" style={{ fontSize: '18px' }}>₹{Number(collectionReport.cardCollection || 0).toFixed(2)}</div>
+                <div className="kpi-label">Card / Other</div>
+                <div className="kpi-value tabular" style={{ fontSize: '18px' }}>
+                  ₹{(Number(collectionReport.cardCollection || 0) + Number(collectionReport.otherCollection || 0)).toFixed(2)}
+                </div>
               </div>
               <div className="kpi-card">
-                <div className="kpi-label">Handed Over to Office</div>
-                <div className="kpi-value tabular" style={{ fontSize: '18px', color: '#1D4ED8' }}>₹{Number(collectionReport.amountHandedOver || 0).toFixed(2)}</div>
+                <div className="kpi-label">Verified / Pending Handover</div>
+                <div className="kpi-value tabular" style={{ fontSize: '17px', color: '#1D4ED8' }}>
+                  ₹{Number(collectionReport.verifiedHandedOver || 0).toFixed(0)} / ₹{Number(collectionReport.unverifiedHandedOver || 0).toFixed(0)}
+                </div>
               </div>
               <div className="kpi-card" style={{ borderColor: '#F97316', background: 'var(--orange-light)' }}>
-                <div className="kpi-label">Driver Remaining Balance</div>
+                <div className="kpi-label">Driver Remaining Cash</div>
                 <div className="kpi-value tabular" style={{ fontSize: '18px', color: '#B44B00' }}>₹{Number(collectionReport.driverRemainingBalance || 0).toFixed(2)}</div>
               </div>
             </div>
@@ -579,26 +658,49 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
               </button>
             </form>
 
-            <div className="table-wrap" style={{ maxHeight: '220px' }}>
+            <div className="table-wrap" style={{ maxHeight: '240px' }}>
               <table className="data-table">
                 <thead>
                   <tr>
                     <th>Ref</th>
                     <th>Amount</th>
+                    <th>Status</th>
                     <th>Recorded By</th>
                     <th>Time</th>
+                    {isAdmin && <th>Verify</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {(collectionReport.handovers || []).length === 0 ? (
-                    <tr><td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '14px' }}>No handovers recorded for {collectionReport.date}.</td></tr>
+                    <tr><td colSpan={isAdmin ? 6 : 5} style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: '14px' }}>No handovers recorded for {collectionReport.date}.</td></tr>
                   ) : (
                     collectionReport.handovers.map((h) => (
                       <tr key={h.id}>
                         <td><strong>{h.handoverRef}</strong></td>
                         <td className="tabular">₹{Number(h.amountHandover || 0).toFixed(2)}</td>
+                        <td>
+                          <span className={`badge ${h.status === 'VERIFIED' ? 'badge-DELIVERED' : h.status === 'DISPUTED' ? 'badge-RETURNED' : 'badge-BOOKED'}`}>
+                            {h.status || 'UNVERIFIED'}
+                          </span>
+                        </td>
                         <td>{h.recordedByName}</td>
                         <td style={{ fontSize: '11.5px' }}>{formatBookedDateTime(h.handoverTimestamp)}</td>
+                        {isAdmin && (
+                          <td>
+                            <div style={{ display: 'flex', gap: '4px' }}>
+                              {h.status !== 'VERIFIED' && (
+                                <button type="button" className="btn btn-primary btn-xs" onClick={() => handleVerifyHandover(h.id, 'VERIFIED')}>
+                                  Verify
+                                </button>
+                              )}
+                              {h.status !== 'DISPUTED' && (
+                                <button type="button" className="btn btn-outline btn-xs" onClick={() => handleVerifyHandover(h.id, 'DISPUTED')}>
+                                  Dispute
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -618,6 +720,9 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
                 <h3 className="card-title">{activeParcel.parcelNo} — {activeParcel.customerName}</h3>
                 <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                   {activeParcel.area} • {activeParcel.deliveryAddress} • Phone: {activeParcel.customerPhone || '—'}
+                </div>
+                <div style={{ fontSize: '11.5px', color: 'var(--navy-primary)', marginTop: '2px' }}>
+                  Booked By: <strong>{activeParcel.bookedBy || '—'}</strong> • Assigned Staff: <strong>{activeParcel.driverName}</strong>
                 </div>
               </div>
               <button type="button" className="btn btn-xs btn-outline" onClick={() => setActiveParcel(null)}>
@@ -663,6 +768,11 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
                 </div>
 
                 {outcome === 'DELIVERED' ? (
+                  activeParcel.paymentType === 'ACCOUNT' ? (
+                    <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#F0F9FF', border: '1px solid #BAE6FD', fontSize: '12.5px', color: '#0369A1' }}>
+                      <strong>ACCOUNT Parcel (Shop Credit):</strong> Delivery staff cannot collect ACCOUNT payments. Balance remains in <strong>Shop Pending</strong> for Admin/office settlement.
+                    </div>
+                  ) : (
                   <>
                     <div className="form-field">
                       <label className="form-label">Actual Collected Amount (₹) — Max ₹{expectedRemaining.toFixed(2)}</label>
@@ -722,6 +832,7 @@ export default function DeliveryConfirmationPage({ onOpenReceipt }) {
                       <StatusBadge status={previewCollectionStatus()} />
                     </div>
                   </>
+                  )
                 ) : (
                   <div className="form-field">
                     <label className="form-label">Failure Reason *</label>

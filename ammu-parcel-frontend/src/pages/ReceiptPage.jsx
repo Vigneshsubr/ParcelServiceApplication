@@ -212,7 +212,7 @@ export default function ReceiptPage({ initialParcelNo }) {
                 </div>
                 <div className="waybill-party-name">{parcel.shopName}</div>
                 <div className="waybill-party-meta">
-                  By: <strong>{parcel.broughtBy || 'Shop'}</strong> •{' '}
+                  Booked By: <strong>{parcel.bookedBy || parcel.broughtBy || 'Shop'}</strong> •{' '}
                   <span className="tabular">{parcel.senderPhone || '—'}</span>
                 </div>
               </div>
@@ -242,9 +242,9 @@ export default function ReceiptPage({ initialParcelNo }) {
 
               <div className="waybill-metric-cell">
                 <span className="waybill-metric-label">
-                  <Truck size={11} /> Staff
+                  <Truck size={11} /> Assigned Staff
                 </span>
-                <strong className="waybill-metric-value">{parcel.deliveryBoy || 'Unassigned'}</strong>
+                <strong className="waybill-metric-value">{parcel.assignedStaff || parcel.deliveryBoy || 'Unassigned'}</strong>
               </div>
 
               <div className="waybill-metric-cell">

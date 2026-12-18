@@ -13,7 +13,7 @@ import {
   Store,
   X,
 } from 'lucide-react';
-import { downloadParcelsCsv, getDailyReport } from '../api/parcelApi';
+import { downloadReportCsv, getDailyReport } from '../api/parcelApi';
 import { CourierEmptyIllustration } from '../components/CourierIllustrations';
 import StatusBadge from '../components/StatusBadge';
 import TruckLoader from '../components/TruckLoader';
@@ -194,14 +194,26 @@ export default function DailyReportPage({ user, onOpenReceipt }) {
               Refresh
             </button>
             {user?.role === 'ADMIN' && (
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => downloadParcelsCsv(date, date)}
-              >
-                <Download size={13} />
-                Export CSV
-              </button>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {[
+                  { id: 'delivery', label: 'Delivery CSV' },
+                  { id: 'collection', label: 'Collection CSV' },
+                  { id: 'handover', label: 'Handover CSV' },
+                  { id: 'shop-pending', label: 'Shop Due CSV' },
+                  { id: 'refunds', label: 'Refunds CSV' },
+                  { id: 'staff', label: 'Staff Perf CSV' },
+                ].map((exp) => (
+                  <button
+                    key={exp.id}
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => downloadReportCsv(date, date, exp.id)}
+                  >
+                    <Download size={12} />
+                    {exp.label}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         </div>

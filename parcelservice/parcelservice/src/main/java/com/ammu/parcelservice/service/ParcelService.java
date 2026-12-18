@@ -17,6 +17,7 @@ import com.ammu.parcelservice.entity.AreaRate;
 import com.ammu.parcelservice.entity.CollectionStatus;
 import com.ammu.parcelservice.entity.CompanySettings;
 import com.ammu.parcelservice.entity.Customer;
+import com.ammu.parcelservice.entity.DailyStaffAssignment;
 import com.ammu.parcelservice.entity.DeliveryArea;
 import com.ammu.parcelservice.entity.Parcel;
 import com.ammu.parcelservice.entity.ParcelAssignment;
@@ -33,6 +34,7 @@ import com.ammu.parcelservice.exception.ResourceNotFoundException;
 import com.ammu.parcelservice.repository.AreaRateRepository;
 import com.ammu.parcelservice.repository.CompanySettingsRepository;
 import com.ammu.parcelservice.repository.CustomerRepository;
+import com.ammu.parcelservice.repository.DailyStaffAssignmentRepository;
 import com.ammu.parcelservice.repository.DeliveryAreaRepository;
 import com.ammu.parcelservice.repository.ParcelAssignmentRepository;
 import com.ammu.parcelservice.repository.ParcelRepository;
@@ -79,6 +81,7 @@ public class ParcelService {
     private final StaffProfileRepository staffRepository;
     private final ParcelStatusHistoryRepository historyRepository;
     private final ParcelAssignmentRepository assignmentRepository;
+    private final DailyStaffAssignmentRepository dailyAssignmentRepository;
     private final PaymentTransactionRepository paymentRepository;
     private final ReceiptRecordRepository receiptRepository;
     private final CompanySettingsRepository settingsRepository;
@@ -94,6 +97,7 @@ public class ParcelService {
             StaffProfileRepository staffRepository,
             ParcelStatusHistoryRepository historyRepository,
             ParcelAssignmentRepository assignmentRepository,
+            DailyStaffAssignmentRepository dailyAssignmentRepository,
             PaymentTransactionRepository paymentRepository,
             ReceiptRecordRepository receiptRepository,
             CompanySettingsRepository settingsRepository,
@@ -108,6 +112,7 @@ public class ParcelService {
         this.staffRepository = staffRepository;
         this.historyRepository = historyRepository;
         this.assignmentRepository = assignmentRepository;
+        this.dailyAssignmentRepository = dailyAssignmentRepository;
         this.paymentRepository = paymentRepository;
         this.receiptRepository = receiptRepository;
         this.settingsRepository = settingsRepository;
@@ -130,9 +135,8 @@ public class ParcelService {
     ) {
         AuthUserResponse actor = AuthContextHolder.get();
         String effectiveDeliveryBoy = normalizeBlank(deliveryBoy);
-        if (assignedToMe && actor != null && "STAFF".equalsIgnoreCase(actor.role())) {
-            effectiveDeliveryBoy = resolveStaffName(actor);
-        }
+        boolean isStaffUser = actor != null && "STAFF".equalsIgnoreCase(actor.role());
+        String myStaffName = isStaffUser ? resolveStaffName(actor) : null;
 
         LocalDate effFrom = fromDate != null ? fromDate : date;
         LocalDate effTo = toDate != null ? toDate : date;
@@ -148,7 +152,10 @@ public class ParcelService {
                         actor.id() != null ? actor.id() : -1L)
                 : parcelRepository.findAllByOrderByBookedDateDescParcelNoDesc();
 
+        Set<String> seenParcelNos = new java.util.LinkedHashSet<>();
         return base.stream()
+                .filter(p -> p.getParcelNo() != null && seenParcelNos.add(p.getParcelNo()))
+                .filter(p -> !assignedToMe || !isStaffUser || isAssignedToCurrentStaff(p, actor, myStaffName))
                 .filter(p -> status == null || p.getStatus() == status)
                 .filter(p -> paymentType == null || p.getPaymentType() == paymentType)
                 .filter(p -> areaLower == null || (p.getArea() != null && p.getArea().toLowerCase(Locale.ROOT).contains(areaLower)))
@@ -283,7 +290,7 @@ public class ParcelService {
 
         PaymentMode paymentMode = req.paymentMode();
         if (paymentType == PaymentType.PAID && paymentMode == null) {
-            throw new BadRequestException("PAID parcels require paymentMode (CASH, UPI, BANK_TRANSFER, OTHER) at booking.");
+            throw new BadRequestException("PAID parcels require paymentMode (CASH, UPI, CARD, BANK_TRANSFER, OTHER) at booking.");
         }
         if (paymentType == PaymentType.ACCOUNT && paymentMode != null) {
             throw new BadRequestException("ACCOUNT parcels stay in shop pending and cannot have paymentMode at booking.");
@@ -295,12 +302,20 @@ public class ParcelService {
 
         Long resolvedCustomerId = resolveOrCreateCustomer(req.customerId(), shopName, senderPhone, receiverAddr, areaText, actor, now);
 
+        LocalDate schedDate = now.toLocalDate();
+        DailyStaffAssignment activeDateAssign = dailyAssignmentRepository
+                .findFirstByAssignmentDateAndActiveTrueOrderByCreatedAtDescIdDesc(schedDate)
+                .orElse(null);
+
         Parcel parcel = new Parcel();
         parcel.setParcelNo(parcelNo);
         parcel.setTrackingNumber(trackingNo);
         parcel.setShopName(shopName);
         parcel.setDeliveryShop(normalizeBlank(req.deliveryShop()));
         parcel.setBroughtBy(broughtBy != null ? broughtBy : "Shop");
+        parcel.setBookedByName(actor != null && normalizeBlank(actor.fullName()) != null
+                ? actor.fullName().trim()
+                : (broughtBy != null ? broughtBy : "System"));
         parcel.setSenderPhone(normalizeDigits(senderPhone));
         parcel.setReceiverAddr(receiverAddr);
         parcel.setArea(areaText);
@@ -315,33 +330,53 @@ public class ParcelService {
         parcel.setPaymentType(paymentType);
         parcel.setPaymentMode(paymentMode);
         parcel.setStatus(ParcelStatus.BOOKED);
-        parcel.setDeliveryBoy(null);
+        parcel.setDeliveryBoy(activeDateAssign != null ? activeDateAssign.getStaffName() : null);
+        parcel.setAssignedStaffUserId(activeDateAssign != null ? activeDateAssign.getStaffUserId() : null);
+        parcel.setRescheduleCount(0);
         parcel.setBookedDate(now);
-        parcel.setScheduledDeliveryDate(now.toLocalDate());
+        parcel.setScheduledDeliveryDate(schedDate);
         parcel.setDeliveredDate(null);
         parcel.setUpdatedAt(now);
 
         Parcel saved = parcelRepository.save(parcel);
 
+        if (activeDateAssign != null) {
+            ParcelAssignment pa = new ParcelAssignment();
+            pa.setParcelNo(saved.getParcelNo());
+            pa.setDeliveryBoy(activeDateAssign.getStaffName());
+            pa.setStaffUserId(activeDateAssign.getStaffUserId());
+            pa.setAssignedBy(activeDateAssign.getAssignedByName() != null ? activeDateAssign.getAssignedByName() : "Daily Assignment");
+            pa.setActive(true);
+            pa.setAssignedAt(now);
+            assignmentRepository.save(pa);
+        }
+
         appendStatusHistory(saved.getParcelNo(), ParcelStatus.BOOKED, "Parcel booked (" + boxCount + " boxes)", areaText, actor);
         ReceiptRecord receipt = ensureReceiptRecord(saved, actor);
 
         if (paymentType == PaymentType.PAID) {
-            PaymentTransaction tx = new PaymentTransaction();
-            tx.setPaymentRef("PAY-" + saved.getParcelNo() + "-1");
-            tx.setParcelNo(saved.getParcelNo());
-            tx.setAmount(amount);
-            tx.setPaymentMode(paymentMode);
-            tx.setPaymentStatus("SUCCESS");
-            tx.setCollectedByUserId(actor != null ? actor.id() : null);
-            tx.setCollectedByName(actor != null ? actor.fullName() : "Booking Desk");
-            tx.setNotes("Collected at booking");
-            tx.setCollectedAt(now);
-            paymentRepository.save(tx);
+            String bookIdem = "BOOK-" + saved.getParcelNo();
+            if (paymentRepository.findByIdempotencyKey(bookIdem).isEmpty()) {
+                PaymentTransaction tx = new PaymentTransaction();
+                tx.setPaymentRef("PAY-" + saved.getParcelNo() + "-1");
+                tx.setParcelNo(saved.getParcelNo());
+                tx.setAmount(amount);
+                tx.setRefundedAmount(BigDecimal.ZERO);
+                tx.setPaymentMode(paymentMode);
+                tx.setPaymentStatus("SUCCESS");
+                tx.setIdempotencyKey(bookIdem);
+                tx.setCollectedByUserId(actor != null ? actor.id() : null);
+                tx.setCollectedByName(actor != null ? actor.fullName() : "Booking Desk");
+                tx.setNotes("Collected at booking");
+                tx.setCollectedAt(now);
+                paymentRepository.save(tx);
+            }
         }
 
         auditService.record("PARCEL_BOOKED", "PARCEL", saved.getParcelNo(),
-                "Booked " + saved.getParcelNo() + " (" + trackingNo + ") to " + areaText + " Rs." + amount);
+                "Booked " + saved.getParcelNo() + " (" + trackingNo + ") to " + areaText + " Rs." + amount,
+                null,
+                "status=BOOKED, amount=" + amount + ", paymentType=" + paymentType);
         notificationService.notifyRole("ADMIN", saved.getParcelNo(), "New Parcel Booked",
                 saved.getParcelNo() + " for " + areaText + " (" + boxCount + " boxes, Rs." + amount + ")", "BOOKING");
         notifyParcelCustomer(saved, "Parcel Booked", "Your parcel " + saved.getParcelNo() + " (" + trackingNo + ") has been booked.");
@@ -399,9 +434,11 @@ public class ParcelService {
         parcel.setCancelledBy(actor != null ? actor.fullName() : "Admin");
         parcel.setUpdatedAt(now);
 
+        String prevStatus = parcel.getStatus().name();
         Parcel saved = parcelRepository.save(parcel);
         appendStatusHistory(saved.getParcelNo(), ParcelStatus.CANCELLED, "Cancelled: " + reason, saved.getArea(), actor);
-        auditService.record("PARCEL_CANCELLED", "PARCEL", saved.getParcelNo(), "Cancelled " + saved.getParcelNo() + ": " + reason);
+        auditService.record("PARCEL_CANCELLED", "PARCEL", saved.getParcelNo(), "Cancelled " + saved.getParcelNo() + ": " + reason,
+                "status=" + prevStatus, "status=CANCELLED, reason=" + reason);
         notifyParcelCustomer(saved, "Parcel Cancelled", "Parcel " + saved.getParcelNo() + " was cancelled: " + reason);
         return toResponse(saved);
     }
@@ -446,7 +483,10 @@ public class ParcelService {
 
         AuthUserResponse actor = AuthContextHolder.get();
         LocalDateTime now = LocalDateTime.now();
+        StaffProfile matchedStaff = staffRepository.findByNameIgnoreCase(deliveryBoy).orElse(null);
+        String prevBoy = parcel.getDeliveryBoy();
         parcel.setDeliveryBoy(deliveryBoy);
+        parcel.setAssignedStaffUserId(matchedStaff != null ? matchedStaff.getUserId() : null);
         parcel.setUpdatedAt(now);
         Parcel saved = parcelRepository.save(parcel);
 
@@ -456,7 +496,6 @@ public class ParcelService {
                 assignmentRepository.save(prev);
             }
         }
-        StaffProfile matchedStaff = staffRepository.findByNameIgnoreCase(deliveryBoy).orElse(null);
         ParcelAssignment assignment = new ParcelAssignment();
         assignment.setParcelNo(saved.getParcelNo());
         assignment.setDeliveryBoy(deliveryBoy);
@@ -470,7 +509,8 @@ public class ParcelService {
             notificationService.notifyUser(matchedStaff.getUserId(), saved.getParcelNo(),
                     "New Delivery Assigned", "Parcel " + saved.getParcelNo() + " (" + saved.getArea() + ") assigned to you.", "ASSIGNMENT");
         }
-        auditService.record("PARCEL_ASSIGNED", "PARCEL", saved.getParcelNo(), "Assigned " + saved.getParcelNo() + " to " + deliveryBoy);
+        auditService.record("PARCEL_ASSIGNED", "PARCEL", saved.getParcelNo(), "Assigned " + saved.getParcelNo() + " to " + deliveryBoy,
+                prevBoy, deliveryBoy);
 
         return toResponse(saved);
     }
@@ -506,10 +546,22 @@ public class ParcelService {
         ParcelStatus next = req.status();
         AuthUserResponse actor = AuthContextHolder.get();
 
+        if (actor != null && "STAFF".equalsIgnoreCase(actor.role())) {
+            String myStaffName = resolveStaffName(actor);
+            if (!isAssignedToCurrentStaff(parcel, actor, myStaffName)) {
+                throw new ForbiddenException("Access denied: parcel " + parcel.getParcelNo() + " is not assigned to you.");
+            }
+            if (next == ParcelStatus.RETURN_APPROVED || next == ParcelStatus.RETURN_REJECTED
+                    || next == ParcelStatus.RETURNED || next == ParcelStatus.CANCELLED) {
+                throw new ForbiddenException("Only Admin can approve returns, reject returns, or cancel parcels.");
+            }
+        }
+
         if (current == next) {
             throw new BadRequestException("Parcel " + parcel.getParcelNo() + " is already " + current + ".");
         }
-        if (current == ParcelStatus.DELIVERED || current == ParcelStatus.RETURNED || current == ParcelStatus.CANCELLED) {
+        if (current == ParcelStatus.DELIVERED || current == ParcelStatus.RETURNED
+                || current == ParcelStatus.RETURNED_TO_SENDER || current == ParcelStatus.CANCELLED) {
             throw new BadRequestException("Parcel " + parcel.getParcelNo() + " is already finalized as " + current + ".");
         }
 
@@ -518,8 +570,9 @@ public class ParcelService {
         if (next == ParcelStatus.OUT && normalizeBlank(parcel.getDeliveryBoy()) == null) {
             if (actor != null && "STAFF".equalsIgnoreCase(actor.role())) {
                 parcel.setDeliveryBoy(resolveStaffName(actor));
+                parcel.setAssignedStaffUserId(actor.id());
             } else {
-                throw new BadRequestException("Assign a delivery boy before marking parcel OUT.");
+                throw new BadRequestException("Assign a delivery staff before marking parcel OUT.");
             }
         }
 
@@ -535,7 +588,7 @@ public class ParcelService {
                     && remaining.compareTo(BigDecimal.ZERO) > 0) {
                 PaymentMode mode = req.paymentMode() != null ? req.paymentMode() : parcel.getPaymentMode();
                 if (mode == null) {
-                    throw new BadRequestException("TOPAY parcel requires paymentMode (CASH, UPI, BANK_TRANSFER, OTHER) before marking DELIVERED.");
+                    throw new BadRequestException("TOPAY parcel requires paymentMode (CASH, UPI, CARD, BANK_TRANSFER, OTHER) before marking DELIVERED.");
                 }
                 BigDecimal collected = req.collectedAmount() != null ? req.collectedAmount() : remaining;
                 if (collected.compareTo(BigDecimal.ZERO) <= 0 || collected.compareTo(remaining) > 0) {
@@ -545,6 +598,7 @@ public class ParcelService {
                 tx.setPaymentRef("PAY-" + parcel.getParcelNo() + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT));
                 tx.setParcelNo(parcel.getParcelNo());
                 tx.setAmount(collected);
+                tx.setRefundedAmount(BigDecimal.ZERO);
                 tx.setPaymentMode(mode);
                 tx.setPaymentStatus("SUCCESS");
                 tx.setCollectedByUserId(actor != null ? actor.id() : null);
@@ -560,11 +614,23 @@ public class ParcelService {
                 if (updatedPaid.compareTo(total) < 0) {
                     parcel.setPaymentType(PaymentType.PARTIALLY_PAID);
                 }
-            } else if (parcel.getPaymentType() == PaymentType.ACCOUNT && req.paymentMode() != null) {
-                throw new BadRequestException("ACCOUNT parcel stays in shop pending and cannot accept paymentMode on delivery.");
+            } else if (parcel.getPaymentType() == PaymentType.ACCOUNT && (req.paymentMode() != null
+                    || (req.collectedAmount() != null && req.collectedAmount().compareTo(BigDecimal.ZERO) > 0))) {
+                throw new ForbiddenException("Delivery staff cannot collect ACCOUNT payments. ACCOUNT balances settle via Shop Pending.");
             }
             parcel.setDeliveredDate(LocalDate.now());
             parcel.setDeliveryTimestamp(now);
+        }
+
+        if (next == ParcelStatus.FAILED) {
+            String reason = normalizeBlank(req.remarks());
+            if (reason == null) {
+                throw new BadRequestException("Failure reason is required when marking a parcel FAILED.");
+            }
+            parcel.setFailureReason(reason);
+            parcel.setDeliveryTimestamp(now);
+            LocalDate baseDate = parcel.getScheduledDeliveryDate() != null ? parcel.getScheduledDeliveryDate() : LocalDate.now();
+            parcel.setScheduledDeliveryDate(baseDate.plusDays(1));
         }
 
         if (next == ParcelStatus.CANCELLED) {
@@ -595,7 +661,11 @@ public class ParcelService {
             case PICKED_UP -> next == ParcelStatus.IN_TRANSIT || next == ParcelStatus.OUT || next == ParcelStatus.DELIVERED || next == ParcelStatus.FAILED || next == ParcelStatus.CANCELLED;
             case IN_TRANSIT -> next == ParcelStatus.OUT || next == ParcelStatus.DELIVERED || next == ParcelStatus.FAILED || next == ParcelStatus.RETURNED || next == ParcelStatus.CANCELLED;
             case OUT -> next == ParcelStatus.DELIVERED || next == ParcelStatus.FAILED || next == ParcelStatus.RETURNED || next == ParcelStatus.CANCELLED;
-            case FAILED -> next == ParcelStatus.OUT || next == ParcelStatus.DELIVERED || next == ParcelStatus.RETURNED || next == ParcelStatus.CANCELLED;
+            case FAILED -> next == ParcelStatus.BOOKED || next == ParcelStatus.OUT || next == ParcelStatus.DELIVERED || next == ParcelStatus.RETURN_REQUESTED || next == ParcelStatus.RETURN_APPROVED || next == ParcelStatus.RETURNED || next == ParcelStatus.CANCELLED;
+            case RETURN_REQUESTED -> next == ParcelStatus.RETURN_APPROVED || next == ParcelStatus.RETURN_REJECTED;
+            case RETURN_REJECTED -> next == ParcelStatus.BOOKED || next == ParcelStatus.RETURN_REQUESTED || next == ParcelStatus.DELIVERED;
+            case RETURN_APPROVED -> next == ParcelStatus.RETURN_IN_TRANSIT;
+            case RETURN_IN_TRANSIT -> next == ParcelStatus.RETURNED_TO_SENDER;
             default -> false;
         };
         if (!valid) {
@@ -611,9 +681,37 @@ public class ParcelService {
             case OUT -> deliveryBoy != null ? "Out for delivery with " + deliveryBoy : "Out for delivery";
             case DELIVERED -> "Parcel delivered to recipient";
             case FAILED -> "Delivery attempt failed";
+            case RETURN_REQUESTED -> "Return requested after failed delivery";
+            case RETURN_APPROVED -> "Return approved by Admin";
+            case RETURN_REJECTED -> "Return rejected by Admin";
+            case RETURN_IN_TRANSIT -> "Approved return in transit";
+            case RETURNED_TO_SENDER -> "Returned to sender";
             case RETURNED -> "Parcel returned to hub";
             case CANCELLED -> "Parcel cancelled";
         };
+    }
+
+    private boolean isAssignedToCurrentStaff(Parcel p, AuthUserResponse actor, String staffName) {
+        if (actor == null) return false;
+        if (actor.id() != null && actor.id().equals(p.getAssignedStaffUserId())) {
+            return true;
+        }
+        if (staffName != null && p.getDeliveryBoy() != null && p.getDeliveryBoy().equalsIgnoreCase(staffName)) {
+            return true;
+        }
+        LocalDate sched = p.getScheduledDeliveryDate() != null
+                ? p.getScheduledDeliveryDate()
+                : (p.getBookedDate() != null ? p.getBookedDate().toLocalDate() : null);
+        if (sched != null) {
+            DailyStaffAssignment dateAssign = dailyAssignmentRepository
+                    .findFirstByAssignmentDateAndActiveTrueOrderByCreatedAtDescIdDesc(sched)
+                    .orElse(null);
+            if (dateAssign != null && ((actor.id() != null && actor.id().equals(dateAssign.getStaffUserId()))
+                    || (staffName != null && dateAssign.getStaffName().equalsIgnoreCase(staffName)))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ParcelDetailResponse buildDetailResponse(Parcel parcel, boolean includePayments) {

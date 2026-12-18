@@ -142,7 +142,7 @@ public class ParcelController {
     }
 
     @PatchMapping("/{parcelNo}/assign")
-    @RequireRole({"ADMIN", "STAFF"})
+    @RequireRole({"ADMIN"})
     public ParcelResponse assignDeliveryBoy(
             @PathVariable String parcelNo,
             @RequestBody AssignDeliveryRequest request

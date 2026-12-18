@@ -14,8 +14,10 @@ import AreasRatesScreen from './src/screens/AreasRatesScreen';
 import CustomerDashboardScreen from './src/screens/CustomerDashboardScreen';
 import CustomersShopsScreen from './src/screens/CustomersShopsScreen';
 import DailyReportScreen from './src/screens/DailyReportScreen';
+import DailyAssignmentScreen from './src/screens/DailyAssignmentScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import DeliveriesScreen from './src/screens/DeliveriesScreen';
+import FailedReturnsScreen from './src/screens/FailedReturnsScreen';
 import LandingScreen from './src/screens/LandingScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import MyParcelsScreen from './src/screens/MyParcelsScreen';
@@ -218,6 +220,12 @@ export default function App() {
                 onTrackCode={openTrack}
                 onNavigate={setActiveTab}
               />
+            )}
+            {activeTab === 'returns' && !isCustomer && (
+              <FailedReturnsScreen user={auth} onOpenReceipt={openReceipt} />
+            )}
+            {activeTab === 'daily-assignment' && isAdmin && (
+              <DailyAssignmentScreen onOpenReceipt={openReceipt} />
             )}
             {activeTab === 'customers-shops' && !isCustomer && (
               <CustomersShopsScreen user={auth} onOpenReceipt={openReceipt} />

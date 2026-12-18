@@ -52,6 +52,24 @@ public class DriverHandover {
     @Column(name = "handover_timestamp", nullable = false)
     private LocalDateTime handoverTimestamp;
 
+    @Column(name = "status", length = 24, nullable = false, columnDefinition = "VARCHAR(24) NOT NULL DEFAULT 'UNVERIFIED'")
+    private String status = "UNVERIFIED";
+
+    @Column(name = "idempotency_key", length = 80, unique = true)
+    private String idempotencyKey;
+
+    @Column(name = "verified_by_user_id")
+    private Long verifiedByUserId;
+
+    @Column(name = "verified_by_name", length = 100)
+    private String verifiedByName;
+
+    @Column(name = "verified_at")
+    private LocalDateTime verifiedAt;
+
+    @Column(name = "verification_notes", length = 255)
+    private String verificationNotes;
+
     public Long getId() {
         return id;
     }
@@ -130,5 +148,53 @@ public class DriverHandover {
 
     public void setHandoverTimestamp(LocalDateTime handoverTimestamp) {
         this.handoverTimestamp = handoverTimestamp;
+    }
+
+    public String getStatus() {
+        return status != null ? status : "UNVERIFIED";
+    }
+
+    public void setStatus(String status) {
+        this.status = status;
+    }
+
+    public String getIdempotencyKey() {
+        return idempotencyKey;
+    }
+
+    public void setIdempotencyKey(String idempotencyKey) {
+        this.idempotencyKey = idempotencyKey;
+    }
+
+    public Long getVerifiedByUserId() {
+        return verifiedByUserId;
+    }
+
+    public void setVerifiedByUserId(Long verifiedByUserId) {
+        this.verifiedByUserId = verifiedByUserId;
+    }
+
+    public String getVerifiedByName() {
+        return verifiedByName;
+    }
+
+    public void setVerifiedByName(String verifiedByName) {
+        this.verifiedByName = verifiedByName;
+    }
+
+    public LocalDateTime getVerifiedAt() {
+        return verifiedAt;
+    }
+
+    public void setVerifiedAt(LocalDateTime verifiedAt) {
+        this.verifiedAt = verifiedAt;
+    }
+
+    public String getVerificationNotes() {
+        return verificationNotes;
+    }
+
+    public void setVerificationNotes(String verificationNotes) {
+        this.verificationNotes = verificationNotes;
     }
 }

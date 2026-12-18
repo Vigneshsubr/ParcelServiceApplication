@@ -19,7 +19,9 @@ import DeliveriesPage from './pages/DeliveriesPage';
 import ShopsPage from './pages/ShopsPage';
 import RoutesPage from './pages/RoutesPage';
 import DailyReportPage from './pages/DailyReportPage';
+import DailyAssignmentPage from './pages/DailyAssignmentPage';
 import DeliveryConfirmationPage from './pages/DeliveryConfirmationPage';
+import FailedReturnsPage from './pages/FailedReturnsPage';
 import CustomerDashboardPage from './pages/CustomerDashboardPage';
 import TrackParcelPage from './pages/TrackParcelPage';
 import MyParcelsPage from './pages/MyParcelsPage';
@@ -170,9 +172,9 @@ export default function App() {
             />
           )}
           {activeTab === 'delivery-confirm' && !isCustomer && (
-            <DeliveryConfirmationPage onOpenReceipt={openReceipt} />
+            <DeliveryConfirmationPage user={auth} onOpenReceipt={openReceipt} />
           )}
-          {activeTab === 'dashboard' && !isCustomer && (
+          {activeTab === 'dashboard' && isAdmin && (
             <DashboardPage
               user={auth}
               onNavigate={navigateTo}
@@ -189,10 +191,12 @@ export default function App() {
           {activeTab === 'bookings' && !isCustomer && <TodaysBookingsPage onOpenReceipt={openReceipt} />}
           {activeTab === 'receipt' && <ReceiptPage initialParcelNo={receiptParcelNo} />}
           {activeTab === 'deliveries' && !isCustomer && <DeliveriesPage user={auth} onOpenReceipt={openReceipt} />}
-          {activeTab === 'shops' && !isCustomer && <ShopsPage />}
+          {activeTab === 'returns' && !isCustomer && <FailedReturnsPage user={auth} onOpenReceipt={openReceipt} />}
+          {activeTab === 'shops' && !isCustomer && <ShopsPage user={auth} />}
           {activeTab === 'routes' && !isCustomer && <RoutesPage onOpenReceipt={openReceipt} />}
           {activeTab === 'daily' && !isCustomer && <DailyReportPage user={auth} onOpenReceipt={openReceipt} />}
           {activeTab === 'customers' && !isCustomer && <CustomersPage user={auth} onOpenReceipt={openReceipt} />}
+          {activeTab === 'daily-assignment' && isAdmin && <DailyAssignmentPage onOpenReceipt={openReceipt} />}
           {activeTab === 'staff' && isAdmin && <StaffManagementPage />}
           {activeTab === 'areas' && isAdmin && <AreasRatesPage />}
           {activeTab === 'payments' && isAdmin && <PaymentsPage />}

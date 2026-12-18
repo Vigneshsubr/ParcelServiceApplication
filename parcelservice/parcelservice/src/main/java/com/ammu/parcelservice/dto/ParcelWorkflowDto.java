@@ -40,7 +40,29 @@ public final class ParcelWorkflowDto {
     public record CollectPaymentRequest(
             BigDecimal amount,
             PaymentMode paymentMode,
-            String notes
+            String notes,
+            String idempotencyKey
+    ) {
+    }
+
+    public record RefundPaymentRequest(
+            BigDecimal refundAmount,
+            String reason,
+            String idempotencyKey
+    ) {
+    }
+
+    public record RefundResponse(
+            Long id,
+            String refundRef,
+            Long paymentId,
+            String paymentRef,
+            String parcelNo,
+            BigDecimal refundAmount,
+            String reason,
+            String paymentStatusAfter,
+            String refundedByName,
+            LocalDateTime createdAt
     ) {
     }
 
@@ -60,10 +82,13 @@ public final class ParcelWorkflowDto {
             String paymentRef,
             String parcelNo,
             BigDecimal amount,
+            BigDecimal refundedAmount,
+            BigDecimal netAmount,
             PaymentMode paymentMode,
             String paymentStatus,
             String collectedByName,
             String notes,
+            String idempotencyKey,
             LocalDateTime collectedAt
     ) {
     }

@@ -119,7 +119,7 @@ export default function StaffDeliveryConfirmScreen({
   function openConfirm(item) {
     setActiveParcel(item);
     setOutcome('DELIVERED');
-    const rem = Number(item.outstandingAmount || 0);
+    const rem = item.paymentType === 'ACCOUNT' ? 0 : Number(item.outstandingAmount || 0);
     setCollectedAmt(rem > 0 ? String(rem.toFixed(0)) : '0');
     setPayMethod(item.paymentMethod || 'CASH');
     setFailReason('Customer Unavailable');
@@ -152,26 +152,29 @@ export default function StaffDeliveryConfirmScreen({
     setSaving(true);
     setError('');
     try {
+      const effectiveCollected = activeParcel.paymentType === 'ACCOUNT' ? 0 : parsedCollected;
       const payload =
         outcome === 'DELIVERED'
           ? {
               status: 'DELIVERED',
               deliveryDate: selectedDate,
-              collectedAmount: parsedCollected,
-              paymentMethod: parsedCollected > 0 ? payMethod : null,
+              collectedAmount: effectiveCollected,
+              paymentMethod: effectiveCollected > 0 ? payMethod : null,
               notes: notes.trim() || null,
+              idempotencyKey: `MOB-DEL-${activeParcel.parcelNo}-${Date.now()}`,
             }
           : {
               status: 'FAILED',
               deliveryDate: selectedDate,
               failureReason: failReason,
               notes: notes.trim() || null,
+              idempotencyKey: `MOB-FAIL-${activeParcel.parcelNo}-${Date.now()}`,
             };
       const updated = await confirmParcelDelivery(activeParcel.parcelNo, payload);
       setNotice(
         outcome === 'DELIVERED'
           ? `${updated.parcelNo} confirmed Delivered (${String(updated.collectionStatus).replace(/_/g, ' ')}).`
-          : `${updated.parcelNo} marked Failed (${failReason}) and kept in pending list.`
+          : `${updated.parcelNo} marked Failed (${failReason}) and rescheduled.`
       );
       setActiveParcel(null);
       await load();
@@ -191,6 +194,7 @@ export default function StaffDeliveryConfirmScreen({
         amount: Number(extraAmt),
         paymentMode: extraMethod,
         notes: 'Balance collected after delivery',
+        idempotencyKey: `MOB-COL-${activeParcel.parcelNo}-${Date.now()}`,
       });
       setNotice(`Collected ₹${Number(extraAmt).toFixed(2)} for ${activeParcel.parcelNo}.`);
       setActiveParcel(null);
@@ -215,6 +219,7 @@ export default function StaffDeliveryConfirmScreen({
         driverId: report?.driverId || daily?.driverId,
         amountHandover: Number(handoverAmt),
         notes: handoverNotes.trim() || null,
+        idempotencyKey: `MOB-HND-${selectedDate}-${Date.now()}`,
       });
       setReport(updated);
       setHandoverAmt('');
@@ -316,6 +321,11 @@ export default function StaffDeliveryConfirmScreen({
             </TouchableOpacity>
           </View>
 
+          {daily?.assignmentMessage ? (
+            <View style={{ padding: 10, borderRadius: RADII.md, backgroundColor: COLORS.errorContainer }}>
+              <Text style={{ color: COLORS.onErrorContainer, fontWeight: '700', fontSize: 12.5 }}>{daily.assignmentMessage}</Text>
+            </View>
+          ) : null}
           {error ? <Text style={styles.errBox}>{error}</Text> : null}
           {notice ? <Text style={styles.okBox}>{notice}</Text> : null}
           {loading ? <ActivityIndicator color={COLORS.primary} style={{ marginVertical: 14 }} /> : null}
@@ -396,6 +406,9 @@ export default function StaffDeliveryConfirmScreen({
                     <Text style={styles.addrTxt}>
                       {p.deliveryAddress} {p.customerPhone ? `• ${p.customerPhone}` : ''}
                     </Text>
+                    <Text style={styles.amtMeta}>
+                      Booked By: {p.bookedBy || '—'} • Assigned: {p.driverName || 'Unassigned'}
+                    </Text>
                     {p.failureReason ? (
                       <Text style={{ fontSize: 11.5, color: COLORS.error, fontWeight: '600' }}>
                         Last failure: {p.failureReason}
@@ -441,15 +454,17 @@ export default function StaffDeliveryConfirmScreen({
           {subTab === 'report' && report && (
             <View style={{ gap: 12 }}>
               <View style={styles.card}>
-                <Text style={styles.sectionTitle}>Collection Breakdown ({report.date})</Text>
+                <Text style={styles.sectionTitle}>Collection Reconciliation ({report.date})</Text>
                 {[
                   ['Expected Collection', report.expectedCollection, COLORS.onSurface],
-                  ['Actually Collected', report.actuallyCollected, COLORS.success],
+                  ['Gross Collected', report.grossCollection ?? report.actuallyCollected, COLORS.onSurface],
+                  ['Refunds', report.refundAmount ?? 0, COLORS.error],
+                  ['Net Collected', report.netCollection ?? report.actuallyCollected, COLORS.success],
                   ['Outstanding Collection', report.outstandingCollection, COLORS.primaryText],
                   ['Cash Collection', report.cashCollection, COLORS.onSurface],
                   ['UPI Collection', report.upiCollection, COLORS.onSurface],
                   ['Card Collection', report.cardCollection, COLORS.onSurface],
-                  ['Handed Over to Office', report.amountHandedOver, COLORS.secondary],
+                  ['Verified / Pending Handover', report.verifiedHandedOver ?? 0, COLORS.secondary],
                   ['Driver Remaining Balance', report.driverRemainingBalance, COLORS.primaryText],
                 ].map(([lbl, val, clr]) => (
                   <View key={lbl} style={styles.reportLine}>
@@ -484,7 +499,7 @@ export default function StaffDeliveryConfirmScreen({
               {(report.handovers || []).map((h) => (
                 <View key={h.id} style={styles.card}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text style={styles.mono}>{h.handoverRef}</Text>
+                    <Text style={styles.mono}>{h.handoverRef} • {h.status || 'UNVERIFIED'}</Text>
                     <Text style={{ fontWeight: '700', color: COLORS.success }}>₹{Number(h.amountHandover).toFixed(2)}</Text>
                   </View>
                   <Text style={{ fontSize: 12, color: COLORS.onSurfaceVariant }}>
@@ -543,6 +558,13 @@ export default function StaffDeliveryConfirmScreen({
                   </View>
 
                   {outcome === 'DELIVERED' ? (
+                    activeParcel?.paymentType === 'ACCOUNT' ? (
+                      <View style={{ backgroundColor: COLORS.secondaryContainer, padding: 10, borderRadius: RADII.md }}>
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: COLORS.onSecondaryContainer }}>
+                          ACCOUNT Parcel: Delivery staff cannot collect ACCOUNT payments. Balance remains in Shop Pending.
+                        </Text>
+                      </View>
+                    ) : (
                     <>
                       <Text style={styles.lbl}>Collected Amount (₹) — Max ₹{remainingExpected.toFixed(2)}</Text>
                       <TextInput
@@ -594,6 +616,7 @@ export default function StaffDeliveryConfirmScreen({
                         <StatusBadge value={previewCollectionStatus()} />
                       </View>
                     </>
+                    )
                   ) : (
                     <>
                       <Text style={styles.lbl}>Failure Reason</Text>

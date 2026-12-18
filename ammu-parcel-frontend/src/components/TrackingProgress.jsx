@@ -1,24 +1,32 @@
 import { CheckCircle2, MapPin, Package, RotateCcw, Truck } from 'lucide-react';
 
 export default function TrackingProgress({ status, bookedDate, deliveredDate, deliveryBoy, area }) {
-  const isReturned = status === 'RETURNED';
-  const stepIndex =
-    status === 'DELIVERED' || isReturned ? 2 : status === 'OUT' ? 1 : 0;
-  const fillPct = stepIndex === 0 ? '14%' : stepIndex === 1 ? '56%' : '100%';
+  const isReturnFlow =
+    status === 'RETURNED' ||
+    status === 'RETURN_REQUESTED' ||
+    status === 'RETURN_APPROVED' ||
+    status === 'RETURN_REJECTED' ||
+    status === 'RETURN_IN_TRANSIT' ||
+    status === 'RETURNED_TO_SENDER';
+  const isFailed = status === 'FAILED' || status === 'RETURN_REJECTED';
+  const isComplete =
+    status === 'DELIVERED' || status === 'RETURNED' || status === 'RETURNED_TO_SENDER';
+  const stepIndex = isComplete ? 2 : isFailed || isReturnFlow ? 1 : 0;
+  const fillPct = stepIndex === 0 ? '28%' : stepIndex === 1 ? '64%' : '100%';
 
   const steps = [
-    { key: 'BOOKED', label: 'Parcel Booked', sub: bookedDate || 'Received', icon: Package },
+    { key: 'BOOKED', label: 'Booked', sub: bookedDate || 'Received', icon: Package },
     {
-      key: 'OUT',
-      label: 'Out for Delivery',
-      sub: deliveryBoy ? `Rider: ${deliveryBoy}` : 'Dispatch queue',
+      key: 'DISPATCH',
+      label: isFailed ? 'Delivery Failed' : isReturnFlow ? status.replace(/_/g, ' ') : 'Assigned & Dispatch',
+      sub: deliveryBoy ? `Assigned Staff: ${deliveryBoy}` : 'Pending assignment',
       icon: Truck,
     },
     {
-      key: isReturned ? 'RETURNED' : 'DELIVERED',
-      label: isReturned ? 'Returned' : 'Delivered',
-      sub: deliveredDate || (isReturned ? 'Returned to shop' : area || 'Destination'),
-      icon: isReturned ? RotateCcw : CheckCircle2,
+      key: isReturnFlow ? 'RETURNED' : 'DELIVERED',
+      label: status === 'RETURNED_TO_SENDER' ? 'Returned to Sender' : isReturnFlow ? 'Return Outcome' : 'Delivered',
+      sub: deliveredDate || (isReturnFlow ? 'Return workflow' : area || 'Destination'),
+      icon: isReturnFlow ? RotateCcw : CheckCircle2,
     },
   ];
 
@@ -34,7 +42,7 @@ export default function TrackingProgress({ status, bookedDate, deliveredDate, de
 
       <div className="tracking-bar-track">
         <div
-          className={`tracking-bar-fill ${isReturned ? 'returned' : ''}`}
+          className={`tracking-bar-fill ${isReturnFlow ? 'returned' : ''}`}
           style={{ width: fillPct }}
         />
       </div>
@@ -43,7 +51,7 @@ export default function TrackingProgress({ status, bookedDate, deliveredDate, de
         {steps.map((step, idx) => {
           const Icon = step.icon;
           const active = idx <= stepIndex;
-          const returnedNode = idx === 2 && isReturned;
+          const returnedNode = idx === 2 && isReturnFlow;
           return (
             <div key={step.key} className={`tracking-step-node ${active ? 'active' : ''} ${returnedNode ? 'returned' : ''}`}>
               <div className="tracking-step-icon">

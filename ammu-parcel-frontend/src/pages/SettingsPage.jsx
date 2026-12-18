@@ -125,11 +125,23 @@ export default function SettingsPage() {
                 </tr>
               </thead>
               <tbody>
-                {logs.slice(0, 40).map((log) => (
+                {logs.slice(0, 60).map((log) => (
                   <tr key={log.id}>
-                    <td><strong>{log.action}</strong></td>
+                    <td>
+                      <strong>{log.action}</strong>
+                      <div style={{ fontSize: '10.5px', color: 'var(--text-secondary)' }}>{log.entityType} {log.entityId}</div>
+                    </td>
                     <td>{log.actorName || 'System'} <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>({log.actorRole})</span></td>
-                    <td style={{ fontSize: '12px' }}>{log.details}</td>
+                    <td style={{ fontSize: '12px' }}>
+                      <div>{log.details}</div>
+                      {(log.previousValue || log.newValue) && (
+                        <div style={{ fontSize: '11px', color: 'var(--navy-primary)', marginTop: '2px' }}>
+                          {log.previousValue ? <span style={{ color: '#B91C1C' }}>{log.previousValue}</span> : null}
+                          {log.previousValue && log.newValue ? ' → ' : null}
+                          {log.newValue ? <span style={{ color: '#15803D', fontWeight: 600 }}>{log.newValue}</span> : null}
+                        </div>
+                      )}
+                    </td>
                     <td style={{ fontSize: '11.5px', whiteSpace: 'nowrap' }}>{formatBookedDateTime(log.createdAt)}</td>
                   </tr>
                 ))}

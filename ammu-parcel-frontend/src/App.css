@@ -4087,3 +4087,28 @@
   background: var(--status-cancelled-bg);
   color: var(--status-cancelled-text);
 }
+
+.badge-RETURN_REQUESTED {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.badge-RETURN_APPROVED {
+  background: #DBEAFE;
+  color: #1D4ED8;
+}
+
+.badge-RETURN_REJECTED {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.badge-RETURN_IN_TRANSIT {
+  background: #EDE9FE;
+  color: #6D28D9;
+}
+
+.badge-RETURNED_TO_SENDER {
+  background: #F1F5F9;
+  color: #172B4D;
+}

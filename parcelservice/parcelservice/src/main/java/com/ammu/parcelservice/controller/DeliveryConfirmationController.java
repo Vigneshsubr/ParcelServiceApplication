@@ -7,11 +7,14 @@ import com.ammu.parcelservice.dto.DeliveryConfirmationDto.ConfirmDeliveryRequest
 import com.ammu.parcelservice.dto.DeliveryConfirmationDto.DailyDeliveryParcelItem;
 import com.ammu.parcelservice.dto.DeliveryConfirmationDto.DailyDeliverySummaryResponse;
 import com.ammu.parcelservice.dto.DeliveryConfirmationDto.HandoverRequest;
+import com.ammu.parcelservice.dto.DeliveryConfirmationDto.HandoverResponse;
+import com.ammu.parcelservice.dto.DeliveryConfirmationDto.VerifyHandoverRequest;
 import com.ammu.parcelservice.exception.BadRequestException;
 import com.ammu.parcelservice.service.DeliveryConfirmationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -57,13 +60,25 @@ public class DeliveryConfirmationController {
     }
 
     @GetMapping("/collection-report")
-    public CollectionReportResponse getCollectionReport(@RequestParam(required = false) String date) {
-        return deliveryConfirmationService.getCollectionReport(parseDate(date));
+    public CollectionReportResponse getCollectionReport(
+            @RequestParam(required = false) String date,
+            @RequestParam(required = false, defaultValue = "payment") String dateBy
+    ) {
+        return deliveryConfirmationService.getCollectionReport(parseDate(date), dateBy);
     }
 
     @PostMapping("/handovers")
     public ResponseEntity<CollectionReportResponse> recordHandover(@RequestBody HandoverRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(deliveryConfirmationService.recordHandover(request));
+    }
+
+    @PatchMapping("/handovers/{id}/verify")
+    @RequireRole({"ADMIN"})
+    public HandoverResponse verifyHandover(
+            @PathVariable Long id,
+            @RequestBody VerifyHandoverRequest request
+    ) {
+        return deliveryConfirmationService.verifyHandover(id, request);
     }
 
     private static LocalDate parseDate(String raw) {

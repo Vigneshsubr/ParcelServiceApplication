@@ -3,6 +3,8 @@ package com.ammu.parcelservice.controller;
 import com.ammu.parcelservice.config.RequireRole;
 import com.ammu.parcelservice.dto.ParcelWorkflowDto.CollectPaymentRequest;
 import com.ammu.parcelservice.dto.ParcelWorkflowDto.PaymentTransactionResponse;
+import com.ammu.parcelservice.dto.ParcelWorkflowDto.RefundPaymentRequest;
+import com.ammu.parcelservice.dto.ParcelWorkflowDto.RefundResponse;
 import com.ammu.parcelservice.entity.PaymentMode;
 import com.ammu.parcelservice.exception.BadRequestException;
 import com.ammu.parcelservice.service.PaymentService;
@@ -16,13 +18,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * REST endpoints for recording collections, viewing payment history, and processing refunds.
+ * REST endpoints for recording collections, viewing payment history, and processing partial/full refunds.
  */
 @RestController
 @RequestMapping("/api")
@@ -61,9 +64,23 @@ public class PaymentController {
     @RequireRole({"ADMIN"})
     public PaymentTransactionResponse refundPayment(
             @PathVariable Long id,
-            @RequestParam(required = false) String notes
+            @RequestParam(required = false) String notes,
+            @RequestParam(required = false) BigDecimal amount,
+            @RequestBody(required = false) RefundPaymentRequest body
     ) {
-        return paymentService.refundPayment(id, notes);
+        BigDecimal refundAmt = body != null && body.refundAmount() != null ? body.refundAmount() : amount;
+        String reason = body != null && body.reason() != null && !body.reason().isBlank() ? body.reason() : notes;
+        String idem = body != null ? body.idempotencyKey() : null;
+        return paymentService.refundPayment(id, refundAmt, reason, idem);
+    }
+
+    @GetMapping("/refunds")
+    @RequireRole({"ADMIN"})
+    public List<RefundResponse> listRefunds(
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to
+    ) {
+        return paymentService.listRefunds(parseDate(from, "from"), parseDate(to, "to"));
     }
 
     private static LocalDate parseDate(String raw, String name) {

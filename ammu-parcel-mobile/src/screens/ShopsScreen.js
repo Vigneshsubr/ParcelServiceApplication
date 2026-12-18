@@ -14,7 +14,10 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   createShop,
   deleteShop,
+  getShopStatement,
+  listShopAccounts,
   listShops,
+  recordShopPayment,
   restoreShop,
   updateShop,
 } from '../api/parcelApi';
@@ -24,11 +27,13 @@ import { AREA_OPTIONS, CARD_BASE, COLORS, RADII } from '../theme/theme';
 
 const EMPTY_FORM = { name: '', shopType: 'BOTH', phone: '', area: '', address: '' };
 
-export default function ShopsScreen() {
+export default function ShopsScreen({ user }) {
+  const isAdmin = String(user?.role || '').toUpperCase() === 'ADMIN';
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [showInactive, setShowInactive] = useState(true);
   const [shops, setShops] = useState([]);
+  const [acctMap, setAcctMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -39,16 +44,66 @@ export default function ShopsScreen() {
   const [saving, setSaving] = useState(false);
   const [modalErr, setModalErr] = useState('');
 
+  const [stmt, setStmt] = useState(null);
+  const [payAmt, setPayAmt] = useState('');
+  const [payMode, setPayMode] = useState('CASH');
+
   const loadShops = useCallback(() => {
     setLoading(true);
-    listShops(search, { type: typeFilter, includeInactive: showInactive })
-      .then((rows) => {
+    Promise.all([
+      listShops(search, { type: typeFilter, includeInactive: showInactive }),
+      isAdmin ? listShopAccounts(search).catch(() => []) : Promise.resolve([]),
+    ])
+      .then(([rows, acctRows]) => {
         setShops(rows);
+        const m = {};
+        (acctRows || []).forEach((a) => {
+          m[String(a.shopName || '').trim().toLowerCase()] = a;
+        });
+        setAcctMap(m);
         setError('');
       })
       .catch((err) => setError(err.message || 'Failed to load shops.'))
       .finally(() => setLoading(false));
-  }, [search, typeFilter, showInactive]);
+  }, [search, typeFilter, showInactive, isAdmin]);
+
+  async function openLedger(shop) {
+    setError('');
+    try {
+      const data = await getShopStatement(shop.id, shop.name);
+      setStmt(data);
+      const due = Number(data?.summary?.outstandingBalance || 0);
+      setPayAmt(due > 0 ? String(due.toFixed(2)) : '');
+      setPayMode('CASH');
+    } catch (err) {
+      setError(err.message || 'Failed to load shop statement.');
+    }
+  }
+
+  async function handleShopPay() {
+    if (!stmt?.summary || !payAmt || Number(payAmt) <= 0) return;
+    setSaving(true);
+    setError('');
+    try {
+      const updated = await recordShopPayment({
+        shopId: stmt.summary.shopId || null,
+        shopName: stmt.summary.shopName,
+        amount: Number(payAmt),
+        paymentMode: payMode,
+        notes: 'Mobile shop payment',
+        idempotencyKey: `MOB-SHP-${stmt.summary.shopName}-${Date.now()}`,
+      });
+      setStmt(updated);
+      const due = Number(updated?.summary?.outstandingBalance || 0);
+      setPayAmt(due > 0 ? String(due.toFixed(2)) : '');
+      setNotice(`Recorded ₹${Number(payAmt).toFixed(2)} for ${stmt.summary.shopName}.`);
+      loadShops();
+    } catch (err) {
+      setError(err.message || 'Failed to record shop payment.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     const t = setTimeout(loadShops, 140);
@@ -215,10 +270,19 @@ export default function ShopsScreen() {
 
             <Text style={styles.metaTxt}>
               {[s.area, s.phone, `${s.parcelCount || 0} parcels`].filter(Boolean).join(' • ')}
+              {isAdmin && acctMap[String(s.name || '').trim().toLowerCase()]?.outstandingBalance > 0
+                ? ` • Due ₹${Number(acctMap[String(s.name || '').trim().toLowerCase()].outstandingBalance).toFixed(0)}`
+                : ''}
             </Text>
             {s.address ? <Text style={styles.addrTxt}>{s.address}</Text> : null}
 
             <View style={styles.cardActions}>
+              {isAdmin && (
+                <TouchableOpacity style={[styles.editBtn, { borderColor: COLORS.orangePrimary }]} onPress={() => openLedger(s)}>
+                  <Ionicons name="wallet" size={12} color={COLORS.orangeHover} />
+                  <Text style={[styles.editTxt, { color: COLORS.orangeHover }]}>Ledger</Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity style={styles.editBtn} onPress={() => openEdit(s)}>
                 <Ionicons name="pencil" size={12} color={COLORS.navyPrimary} />
                 <Text style={styles.editTxt}>Edit</Text>
@@ -314,6 +378,50 @@ export default function ShopsScreen() {
                 <Text style={styles.saveBtnTxt}>{saving ? 'Saving...' : 'Save Shop'}</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={Boolean(stmt)} transparent animationType="slide" onRequestClose={() => setStmt(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Shop ACCOUNT Ledger — {stmt?.summary?.shopName}</Text>
+            <Text style={styles.metaTxt}>
+              Billed: ₹{Number(stmt?.summary?.totalAccountAmount || 0).toFixed(2)} • Paid: ₹{Number(stmt?.summary?.totalPaidAmount || 0).toFixed(2)} • Due: ₹{Number(stmt?.summary?.outstandingBalance || 0).toFixed(2)}
+            </Text>
+            {Number(stmt?.summary?.outstandingBalance || 0) > 0 && (
+              <View style={{ gap: 8, marginVertical: 8 }}>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="decimal-pad"
+                  placeholder="Collect Amount (₹)"
+                  value={payAmt}
+                  onChangeText={setPayAmt}
+                />
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {['CASH', 'UPI', 'CARD'].map((m) => (
+                    <TouchableOpacity key={m} style={[styles.chip, payMode === m && styles.chipActive]} onPress={() => setPayMode(m)}>
+                      <Text style={[styles.chipTxt, payMode === m && styles.chipTxtActive]}>{m}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <TouchableOpacity style={styles.saveBtn} onPress={handleShopPay} disabled={saving}>
+                  <Text style={styles.saveBtnTxt}>{saving ? 'Allocating...' : 'Collect Shop Payment'}</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+            <ScrollView style={{ maxHeight: 200 }}>
+              {(stmt?.accountParcels || []).map((ap) => (
+                <View key={ap.parcelNo} style={{ paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: COLORS.border }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: COLORS.navyPrimary }}>
+                    {ap.parcelNo} ({ap.area}) • Bal ₹{Number(ap.outstandingAmount || 0).toFixed(0)} / ₹{Number(ap.amount || 0).toFixed(0)}
+                  </Text>
+                </View>
+              ))}
+            </ScrollView>
+            <TouchableOpacity style={[styles.editBtn, { marginTop: 10, alignSelf: 'flex-end' }]} onPress={() => setStmt(null)}>
+              <Text style={styles.editTxt}>Close</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>

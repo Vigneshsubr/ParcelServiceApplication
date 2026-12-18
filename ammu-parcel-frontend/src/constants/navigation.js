@@ -22,9 +22,11 @@ export const NAV_GROUPS = [
     items: [
       { id: 'delivery-confirm', label: "Today's Delivery", icon: Truck },
       { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
+      { id: 'daily-assignment', label: 'Daily Staff Assignment', icon: UserCheck },
       { id: 'add', label: 'Add Parcel', icon: PackagePlus },
       { id: 'bookings', label: "Today's Bookings", icon: CalendarDays },
       { id: 'deliveries', label: 'Delivery List', icon: Truck },
+      { id: 'returns', label: 'Failed & Returns', icon: ClipboardList },
       { id: 'track', label: 'Track Parcel', icon: Search },
     ],
   },
@@ -75,7 +77,10 @@ export function getNavGroupsForRole(role = 'ADMIN') {
   }
   if (upper === 'STAFF') {
     return [
-      ...NAV_GROUPS.filter((g) => g.group !== 'Administration'),
+      ...NAV_GROUPS.filter((g) => g.group !== 'Administration').map((g) => ({
+        ...g,
+        items: g.items.filter((item) => item.id !== 'dashboard' && item.id !== 'daily-assignment'),
+      })),
       {
         group: 'Account',
         items: [{ id: 'profile', label: 'My Profile', icon: UserCheck }],

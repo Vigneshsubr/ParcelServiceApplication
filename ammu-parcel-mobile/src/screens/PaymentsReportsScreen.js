@@ -9,12 +9,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { collectPayment, listParcels, listPayments } from '../api/parcelApi';
+import { collectPayment, listParcels, listPayments, refundPayment } from '../api/parcelApi';
 import { COLORS, RADII } from '../theme/theme';
 import { formatBookedDateTime } from '../utils/parcelReceipt';
 import DailyReportScreen from './DailyReportScreen';
 
-const MODES = ['CASH', 'UPI', 'BANK_TRANSFER', 'OTHER'];
+const MODES = ['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'OTHER'];
 
 export default function PaymentsReportsScreen({ onOpenReceipt }) {
   const [subTab, setSubTab] = useState('payments'); // 'payments' | 'daily'
@@ -26,6 +26,9 @@ export default function PaymentsReportsScreen({ onOpenReceipt }) {
   const [collectTarget, setCollectTarget] = useState(null);
   const [collectAmt, setCollectAmt] = useState('');
   const [collectMode, setCollectMode] = useState('CASH');
+  const [refundTarget, setRefundTarget] = useState(null);
+  const [refundAmt, setRefundAmt] = useState('');
+  const [refundReason, setRefundReason] = useState('');
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -62,11 +65,31 @@ export default function PaymentsReportsScreen({ onOpenReceipt }) {
         amount: Number(collectAmt),
         paymentMode: collectMode,
         notes: 'Mobile collection',
+        idempotencyKey: `MOB-PAY-${collectTarget.parcelNo}-${Date.now()}`,
       });
       setCollectTarget(null);
       await load();
     } catch (err) {
       setError(err.message || 'Payment collection failed.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRefund() {
+    if (!refundTarget) return;
+    setSaving(true);
+    setError('');
+    try {
+      await refundPayment(refundTarget.id, {
+        refundAmount: Number(refundAmt),
+        reason: refundReason.trim() || 'Admin refund',
+        idempotencyKey: `MOB-RFD-${refundTarget.id}-${Date.now()}`,
+      });
+      setRefundTarget(null);
+      await load();
+    } catch (err) {
+      setError(err.message || 'Refund failed.');
     } finally {
       setSaving(false);
     }
@@ -128,18 +151,35 @@ export default function PaymentsReportsScreen({ onOpenReceipt }) {
               <Text style={[styles.sectionTitle, { marginTop: 8 }]}>Recent Payment Ledger ({payments.length})</Text>
             </View>
           }
-          renderItem={({ item: t }) => (
-            <View style={styles.card}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={styles.mono}>{t.paymentRef}</Text>
-                <Text style={styles.amt}>₹{Number(t.amount || 0).toFixed(2)}</Text>
+          renderItem={({ item: t }) => {
+            const refundable = Math.max(0, Number(t.amount || 0) - Number(t.refundedAmount || 0));
+            return (
+              <View style={styles.card}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={styles.mono}>{t.paymentRef}</Text>
+                  <Text style={styles.amt}>₹{Number(t.amount || 0).toFixed(2)}</Text>
+                </View>
+                <Text style={styles.sub}>
+                  {t.parcelNo} • {t.paymentMode} • {t.paymentStatus}
+                  {Number(t.refundedAmount || 0) > 0 ? ` • Refunded ₹${Number(t.refundedAmount).toFixed(2)}` : ''}
+                </Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={styles.date}>{t.collectedByName || 'Staff'} • {formatBookedDateTime(t.collectedAt)}</Text>
+                  {refundable > 0 && t.paymentStatus !== 'REFUNDED' && (
+                    <TouchableOpacity
+                      onPress={() => {
+                        setRefundTarget(t);
+                        setRefundAmt(String(refundable.toFixed(2)));
+                        setRefundReason('Customer adjustment');
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.error }}>Refund</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
-              <Text style={styles.sub}>
-                {t.parcelNo} • {t.paymentMode} • {t.paymentStatus}
-              </Text>
-              <Text style={styles.date}>{t.collectedByName || 'Staff'} • {formatBookedDateTime(t.collectedAt)}</Text>
-            </View>
-          )}
+            );
+          }}
         />
       )}
 
@@ -174,6 +214,38 @@ export default function PaymentsReportsScreen({ onOpenReceipt }) {
               </TouchableOpacity>
               <TouchableOpacity style={styles.saveBtn} onPress={handleCollect} disabled={saving}>
                 <Text style={{ fontWeight: '700', color: COLORS.onPrimary }}>{saving ? 'Saving...' : 'Confirm'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={Boolean(refundTarget)} transparent animationType="slide" onRequestClose={() => setRefundTarget(null)}>
+        <View style={styles.modalWrap}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Refund Payment — {refundTarget?.paymentRef}</Text>
+            <Text style={{ fontSize: 12.5, color: COLORS.onSurfaceVariant }}>
+              Max Refundable: ₹{Math.max(0, Number(refundTarget?.amount || 0) - Number(refundTarget?.refundedAmount || 0)).toFixed(2)}
+            </Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="decimal-pad"
+              value={refundAmt}
+              onChangeText={setRefundAmt}
+              placeholder="Refund Amount"
+            />
+            <TextInput
+              style={styles.input}
+              value={refundReason}
+              onChangeText={setRefundReason}
+              placeholder="Reason"
+            />
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
+              <TouchableOpacity style={styles.outlineBtn} onPress={() => setRefundTarget(null)}>
+                <Text style={{ fontWeight: '600', color: COLORS.onSurface }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.saveBtn} onPress={handleRefund} disabled={saving}>
+                <Text style={{ fontWeight: '700', color: COLORS.onPrimary }}>{saving ? 'Refunding...' : 'Confirm Refund'}</Text>
               </TouchableOpacity>
             </View>
           </View>

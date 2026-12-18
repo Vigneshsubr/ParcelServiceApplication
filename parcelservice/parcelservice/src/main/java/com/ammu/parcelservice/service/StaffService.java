@@ -232,19 +232,29 @@ public class StaffService {
 
         BigDecimal cash = BigDecimal.ZERO;
         BigDecimal upi = BigDecimal.ZERO;
+        BigDecimal card = BigDecimal.ZERO;
+        BigDecimal other = BigDecimal.ZERO;
         BigDecimal total = BigDecimal.ZERO;
         for (PaymentTransaction tx : allPayments) {
-            if (!"SUCCESS".equalsIgnoreCase(tx.getPaymentStatus())) {
+            String st = tx.getPaymentStatus();
+            if (!"SUCCESS".equalsIgnoreCase(st) && !"PARTIALLY_REFUNDED".equalsIgnoreCase(st)) {
                 continue;
             }
             boolean matchUser = sp.getUserId() != null && sp.getUserId().equals(tx.getCollectedByUserId());
             boolean matchName = tx.getCollectedByName() != null && tx.getCollectedByName().trim().toLowerCase(Locale.ROOT).equals(staffNameLower);
             if (matchUser || matchName) {
-                total = total.add(tx.getAmount());
+                BigDecimal amt = tx.getAmount() != null ? tx.getAmount() : BigDecimal.ZERO;
+                BigDecimal refunded = tx.getRefundedAmount() != null ? tx.getRefundedAmount() : BigDecimal.ZERO;
+                BigDecimal netAmt = amt.subtract(refunded).max(BigDecimal.ZERO);
+                total = total.add(netAmt);
                 if (tx.getPaymentMode() == PaymentMode.CASH) {
-                    cash = cash.add(tx.getAmount());
+                    cash = cash.add(netAmt);
                 } else if (tx.getPaymentMode() == PaymentMode.UPI) {
-                    upi = upi.add(tx.getAmount());
+                    upi = upi.add(netAmt);
+                } else if (tx.getPaymentMode() == PaymentMode.CARD) {
+                    card = card.add(netAmt);
+                } else {
+                    other = other.add(netAmt);
                 }
             }
         }
@@ -264,6 +274,8 @@ public class StaffService {
                 delivered,
                 cash,
                 upi,
+                card,
+                other,
                 total
         );
     }

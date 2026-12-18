@@ -43,7 +43,17 @@ public record ParcelResponse(
         CollectionStatus collectionStatus,
         LocalDate scheduledDeliveryDate,
         LocalDateTime deliveryTimestamp,
-        String failureReason
+        String failureReason,
+        String bookedBy,
+        String assignedStaff,
+        Long assignedStaffUserId,
+        Integer rescheduleCount,
+        String returnReason,
+        String returnRequestedBy,
+        LocalDateTime returnRequestedAt,
+        String returnReviewedBy,
+        LocalDateTime returnReviewedAt,
+        String returnRejectionReason
 ) {
     public static ParcelResponse from(Parcel parcel) {
         return from(parcel, null);
@@ -55,7 +65,7 @@ public record ParcelResponse(
                 ? parcel.getPaidAmount()
                 : (parcel.getPaymentType() == PaymentType.PAID ? total : BigDecimal.ZERO);
         BigDecimal balance = total.subtract(paid);
-        if (balance.compareTo(BigDecimal.ZERO) < 0 || parcel.getPaymentType() == PaymentType.REFUNDED) {
+        if (balance.compareTo(BigDecimal.ZERO) < 0 || parcel.getStatus() == ParcelStatus.CANCELLED) {
             balance = BigDecimal.ZERO;
         }
         CollectionStatus colStatus = parcel.getCollectionStatus();
@@ -98,7 +108,19 @@ public record ParcelResponse(
                 colStatus,
                 parcel.getScheduledDeliveryDate(),
                 parcel.getDeliveryTimestamp(),
-                parcel.getFailureReason()
+                parcel.getFailureReason(),
+                parcel.getBookedByName() != null && !parcel.getBookedByName().isBlank()
+                        ? parcel.getBookedByName()
+                        : parcel.getBroughtBy(),
+                parcel.getDeliveryBoy(),
+                parcel.getAssignedStaffUserId(),
+                parcel.getRescheduleCount() != null ? parcel.getRescheduleCount() : 0,
+                parcel.getReturnReason(),
+                parcel.getReturnRequestedBy(),
+                parcel.getReturnRequestedAt(),
+                parcel.getReturnReviewedBy(),
+                parcel.getReturnReviewedAt(),
+                parcel.getReturnRejectionReason()
         );
     }
 }
